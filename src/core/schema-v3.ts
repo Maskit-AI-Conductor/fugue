@@ -1,0 +1,757 @@
+/**
+ * FUGUE .fugue/ v3 runtime schema types and zero-dependency validators.
+ *
+ * Covers:
+ * - KickoffData (.fugue/kickoff.yaml)
+ * - TaskData v3 (.fugue/tasks/TASK-NNN.yaml)
+ * - RulePatchData (.fugue/changes/RULE-PATCH-NNN.yaml)
+ * - ReqSpec (.fugue/specs/REQ-*.yaml)
+ */
+
+export interface ValidationResult {
+  ok: boolean;
+  errors: string[];
+}
+
+export interface ValidateOptions {
+  throwOnError?: boolean;
+}
+
+export class SchemaValidationError extends Error {
+  public readonly schemaName: string;
+  public readonly errors: string[];
+
+  constructor(schemaName: string, errors: string[]) {
+    super(`SchemaValidationError [${schemaName}]: ${errors.join('; ')}`);
+    this.name = 'SchemaValidationError';
+    this.schemaName = schemaName;
+    this.errors = errors;
+  }
+}
+
+// =============================================
+// 1. KickoffData (.fugue/kickoff.yaml)
+// =============================================
+
+export const INTAKE_MODES = ['RFP_READY', 'REVERSE_PLAN', 'CONTRACT_PLUS_LEGACY'] as const;
+export type IntakeMode = (typeof INTAKE_MODES)[number];
+
+export const SERVICE_TRACKS = ['INTERNAL_SI', 'CTO_ADVISORY', 'DEV_SUBSCRIPTION'] as const;
+export type ServiceTrack = (typeof SERVICE_TRACKS)[number];
+
+export const MISSING_ASSET_STATUSES = ['REQUESTED', 'RECEIVED', 'WAIVED'] as const;
+export type MissingAssetStatus = (typeof MISSING_ASSET_STATUSES)[number];
+
+export interface WbsMilestone {
+  id: string;
+  month_code: string;
+  title: string;
+  progress_pct: number;
+  linked_task_ids: string[];
+}
+
+export interface MissingClientAsset {
+  id: string;
+  title: string;
+  owner: string;
+  blocking_areas: string[];
+  status: MissingAssetStatus;
+  requested_at: string;
+  received_at?: string;
+}
+
+export interface KickoffData {
+  version: number;
+  project_id: string;
+  project_name?: string;
+  intake_mode: IntakeMode;
+  service_track: ServiceTrack;
+  sources: {
+    contract_doc?: string;
+    rfp_doc?: string;
+    legacy_site_url?: string;
+    snapshot_ref?: string;
+  };
+  deliverable_profile: {
+    standard: string;
+    required_deliverables: string[];
+  };
+  wbs_milestones?: WbsMilestone[];
+  missing_client_assets: MissingClientAsset[];
+  [key: string]: unknown;
+}
+
+// =============================================
+// 2. TaskData v3 (.fugue/tasks/TASK-NNN.yaml)
+// =============================================
+
+export const TASK_STATUSES_V3 = [
+  'DRAFT',
+  'OPEN',
+  'DECOMPOSED',
+  'CONFIRMED',
+  'SANDBOX',
+  'INTAKE_VALIDATED',
+  'OUTLINE_PROPOSED',
+  'CROSS_APPROVED',
+  'IN_PROGRESS',
+  'STAGING_VERIFY',
+  'PROD_APPROVED',
+  'DELIVERED',
+  'DONE',
+  'CLOSED',
+] as const;
+
+export type TaskStatusV3 = (typeof TASK_STATUSES_V3)[number];
+
+export const ORIGIN_ZONES = ['DIRECT_INTAKE', 'SANDBOX_PROMOTED', 'PR_REVERSE_INTAKE'] as const;
+export type OriginZone = (typeof ORIGIN_ZONES)[number];
+
+export const FEASIBILITY_RISKS = ['LOW', 'MEDIUM', 'HIGH'] as const;
+export type FeasibilityRisk = (typeof FEASIBILITY_RISKS)[number];
+
+export interface TechFeasibilityOption {
+  id: string;
+  label: string;
+  risk: FeasibilityRisk;
+  effort?: string;
+}
+
+export interface TechFeasibility {
+  evaluated_at: string;
+  selected_option: string;
+  options_summary: TechFeasibilityOption[];
+}
+
+export interface LockedUiAction {
+  screen_id: string;
+  screen_name?: string;
+  actions: string[];
+}
+
+export interface ImplOutline {
+  generated_by: string;
+  summary?: string;
+  target_code_refs: string[];
+  schema_changes: string[];
+  protected_reqs_impacted: string[];
+  locked_ui_actions: LockedUiAction[];
+}
+
+export const HUMAN_AUTH_CHANNELS = ['pms-web-session', 'human-gpg-cli'] as const;
+export type HumanAuthChannel = (typeof HUMAN_AUTH_CHANNELS)[number];
+
+export interface HumanSignatureRecord {
+  signed_by: string;
+  role?: string;
+  auth_channel: HumanAuthChannel;
+  signed_at: string;
+  verified_checklist: string[];
+  comment?: string;
+}
+
+export interface TaskHumanSignatures {
+  pm_intent_sign?: HumanSignatureRecord | null;
+  tech_outline_sign?: HumanSignatureRecord | null;
+  final_prod_sign?: HumanSignatureRecord | null;
+}
+
+export interface MatoriHandoff {
+  target_hub: string;
+  dispatched_at: string;
+  harness_hash: string;
+}
+
+export const SECURITY_HUB_VERDICTS = ['PENDING', 'PASS', 'BLOCKED'] as const;
+export type SecurityHubVerdict = (typeof SECURITY_HUB_VERDICTS)[number];
+
+export interface VerificationReport {
+  strict_verify_pass: boolean;
+  unmapped_code_changes: string[];
+  mutated_ui_actions: string[];
+  security_hub_verdict: SecurityHubVerdict;
+  staging_url?: string | null;
+  prod_url?: string | null;
+}
+
+export interface TaskEscalationV3 {
+  req_id: string;
+  reason: string;
+  created_at: string;
+  resolved: boolean;
+}
+
+export interface TaskDataV3 {
+  id: string;
+  title: string;
+  requester?: string;
+  assignees: string[];
+  status: TaskStatusV3;
+  created_at: string;
+  updated_at?: string;
+  plan_file?: string;
+  req_ids: string[];
+  escalations: TaskEscalationV3[];
+  validation?: {
+    pass: boolean;
+    issue_count: number;
+    validated_at: string;
+  };
+  // v3 extensions (100% optional for backward compatibility)
+  origin_zone?: OriginZone;
+  depends_on_tasks?: string[];
+  tech_feasibility?: TechFeasibility;
+  impl_outline?: ImplOutline;
+  human_signatures?: TaskHumanSignatures;
+  matori_handoff?: MatoriHandoff;
+  verification_report?: VerificationReport;
+  [key: string]: unknown;
+}
+
+// =============================================
+// 3. RulePatchData (.fugue/changes/RULE-PATCH-NNN.yaml)
+// =============================================
+
+export const ROOT_CAUSE_STAGES = [
+  'INTAKE_ATTR_MISSING',
+  'OUTLINE_MISALIGNMENT',
+  'HARNESS_RULE_GAP',
+] as const;
+export type RootCauseStage = (typeof ROOT_CAUSE_STAGES)[number];
+
+export const RULE_PATCH_TARGET_TYPES = [
+  'POLICY_MD',
+  'REQ_AI_CONTEXT',
+  'INTAKE_TEMPLATE',
+] as const;
+export type RulePatchTargetType = (typeof RULE_PATCH_TARGET_TYPES)[number];
+
+export interface AppliedRulePatch {
+  target_type: RulePatchTargetType;
+  target_path?: string;
+  domain_area?: string;
+  added_rule?: string;
+  added_common_mistake?: string;
+  added_mandatory_question?: string;
+}
+
+export interface RulePatchData {
+  id: string;
+  created_at: string;
+  triggered_by_task: string;
+  triggered_by_req: string;
+  symptom: {
+    expected_intent: string;
+    actual_output: string;
+  };
+  root_cause_stage: RootCauseStage;
+  applied_patches: AppliedRulePatch[];
+  verified_by: string;
+  [key: string]: unknown;
+}
+
+// =============================================
+// Internal Validation Helpers
+// =============================================
+
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+function isNonEmptyString(v: unknown): v is string {
+  return typeof v === 'string' && v.trim().length > 0;
+}
+
+function isStringArray(v: unknown): v is string[] {
+  return Array.isArray(v) && v.every((item) => typeof item === 'string');
+}
+
+function finalizeResult(
+  schemaName: string,
+  errors: string[],
+  opts?: ValidateOptions,
+): ValidationResult {
+  if (errors.length > 0 && opts?.throwOnError) {
+    throw new SchemaValidationError(schemaName, errors);
+  }
+  return { ok: errors.length === 0, errors };
+}
+
+// =============================================
+// Runtime Validators
+// =============================================
+
+export function validateKickoffData(
+  data: unknown,
+  opts?: ValidateOptions,
+): ValidationResult {
+  const errors: string[] = [];
+
+  if (!isPlainObject(data)) {
+    return finalizeResult('KickoffData', ['KickoffData must be a non-null object'], opts);
+  }
+
+  if (typeof data.version !== 'number' || !Number.isFinite(data.version) || data.version < 1) {
+    errors.push('version must be a positive number (expected 3)');
+  }
+  if (!isNonEmptyString(data.project_id)) {
+    errors.push('project_id must be a non-empty string');
+  }
+  if (data.project_name !== undefined && typeof data.project_name !== 'string') {
+    errors.push('project_name must be a string when provided');
+  }
+  if (
+    typeof data.intake_mode !== 'string' ||
+    !(INTAKE_MODES as readonly string[]).includes(data.intake_mode)
+  ) {
+    errors.push(`intake_mode must be one of ${INTAKE_MODES.join(', ')}`);
+  }
+  if (
+    typeof data.service_track !== 'string' ||
+    !(SERVICE_TRACKS as readonly string[]).includes(data.service_track)
+  ) {
+    errors.push(`service_track must be one of ${SERVICE_TRACKS.join(', ')}`);
+  }
+
+  if (!isPlainObject(data.sources)) {
+    errors.push('sources must be an object');
+  } else {
+    for (const key of ['contract_doc', 'rfp_doc', 'legacy_site_url', 'snapshot_ref']) {
+      if (data.sources[key] !== undefined && typeof data.sources[key] !== 'string') {
+        errors.push(`sources.${key} must be a string when provided`);
+      }
+    }
+  }
+
+  if (!isPlainObject(data.deliverable_profile)) {
+    errors.push('deliverable_profile must be an object');
+  } else {
+    if (!isNonEmptyString(data.deliverable_profile.standard)) {
+      errors.push('deliverable_profile.standard must be a non-empty string');
+    }
+    if (!isStringArray(data.deliverable_profile.required_deliverables)) {
+      errors.push('deliverable_profile.required_deliverables must be an array of strings');
+    }
+  }
+
+  if (data.wbs_milestones !== undefined) {
+    if (!Array.isArray(data.wbs_milestones)) {
+      errors.push('wbs_milestones must be an array when provided');
+    } else {
+      data.wbs_milestones.forEach((m, idx) => {
+        if (!isPlainObject(m)) {
+          errors.push(`wbs_milestones[${idx}] must be an object`);
+          return;
+        }
+        if (!isNonEmptyString(m.id)) errors.push(`wbs_milestones[${idx}].id must be a non-empty string`);
+        if (!isNonEmptyString(m.month_code)) errors.push(`wbs_milestones[${idx}].month_code must be a non-empty string`);
+        if (!isNonEmptyString(m.title)) errors.push(`wbs_milestones[${idx}].title must be a non-empty string`);
+        if (typeof m.progress_pct !== 'number' || m.progress_pct < 0 || m.progress_pct > 100) {
+          errors.push(`wbs_milestones[${idx}].progress_pct must be a number between 0 and 100`);
+        }
+        if (!isStringArray(m.linked_task_ids)) {
+          errors.push(`wbs_milestones[${idx}].linked_task_ids must be a string array`);
+        }
+      });
+    }
+  }
+
+  if (!Array.isArray(data.missing_client_assets)) {
+    errors.push('missing_client_assets must be an array');
+  } else {
+    data.missing_client_assets.forEach((asset, idx) => {
+      if (!isPlainObject(asset)) {
+        errors.push(`missing_client_assets[${idx}] must be an object`);
+        return;
+      }
+      if (!isNonEmptyString(asset.id)) errors.push(`missing_client_assets[${idx}].id must be a non-empty string`);
+      if (!isNonEmptyString(asset.title)) errors.push(`missing_client_assets[${idx}].title must be a non-empty string`);
+      if (!isNonEmptyString(asset.owner)) errors.push(`missing_client_assets[${idx}].owner must be a non-empty string`);
+      if (!isStringArray(asset.blocking_areas)) {
+        errors.push(`missing_client_assets[${idx}].blocking_areas must be a string array`);
+      }
+      if (
+        typeof asset.status !== 'string' ||
+        !(MISSING_ASSET_STATUSES as readonly string[]).includes(asset.status)
+      ) {
+        errors.push(`missing_client_assets[${idx}].status must be one of ${MISSING_ASSET_STATUSES.join(', ')}`);
+      }
+      if (!isNonEmptyString(asset.requested_at)) {
+        errors.push(`missing_client_assets[${idx}].requested_at must be a non-empty string`);
+      }
+      if (asset.received_at !== undefined && typeof asset.received_at !== 'string') {
+        errors.push(`missing_client_assets[${idx}].received_at must be a string when provided`);
+      }
+    });
+  }
+
+  return finalizeResult('KickoffData', errors, opts);
+}
+
+export function assertKickoffData(data: unknown): asserts data is KickoffData {
+  validateKickoffData(data, { throwOnError: true });
+}
+
+function validateHumanSignatureRecord(
+  sig: unknown,
+  label: string,
+  errors: string[],
+): void {
+  if (sig === undefined || sig === null) return;
+  if (!isPlainObject(sig)) {
+    errors.push(`${label} must be an object or null`);
+    return;
+  }
+  if (!isNonEmptyString(sig.signed_by)) {
+    errors.push(`${label}.signed_by must be a non-empty string`);
+  }
+  if (
+    typeof sig.auth_channel !== 'string' ||
+    !(HUMAN_AUTH_CHANNELS as readonly string[]).includes(sig.auth_channel)
+  ) {
+    errors.push(`${label}.auth_channel must be one of ${HUMAN_AUTH_CHANNELS.join(', ')}`);
+  }
+  if (!isNonEmptyString(sig.signed_at)) {
+    errors.push(`${label}.signed_at must be a non-empty string`);
+  }
+  if (!isStringArray(sig.verified_checklist)) {
+    errors.push(`${label}.verified_checklist must be an array of strings`);
+  }
+  if (sig.role !== undefined && typeof sig.role !== 'string') {
+    errors.push(`${label}.role must be a string when provided`);
+  }
+  if (sig.comment !== undefined && typeof sig.comment !== 'string') {
+    errors.push(`${label}.comment must be a string when provided`);
+  }
+}
+
+export function validateTaskDataV3(
+  data: unknown,
+  opts?: ValidateOptions,
+): ValidationResult {
+  const errors: string[] = [];
+
+  if (!isPlainObject(data)) {
+    return finalizeResult('TaskDataV3', ['TaskData must be a non-null object'], opts);
+  }
+
+  if (!isNonEmptyString(data.id)) {
+    errors.push('id must be a non-empty string');
+  }
+  if (!isNonEmptyString(data.title)) {
+    errors.push('title must be a non-empty string');
+  }
+  if (
+    typeof data.status !== 'string' ||
+    !(TASK_STATUSES_V3 as readonly string[]).includes(data.status)
+  ) {
+    errors.push(`status must be one of ${TASK_STATUSES_V3.join(', ')}`);
+  }
+  if (!isStringArray(data.assignees)) {
+    errors.push('assignees must be a string array');
+  }
+  if (!isNonEmptyString(data.created_at)) {
+    errors.push('created_at must be a non-empty string');
+  }
+  if (!isStringArray(data.req_ids)) {
+    errors.push('req_ids must be a string array');
+  }
+  if (!Array.isArray(data.escalations)) {
+    errors.push('escalations must be an array');
+  }
+
+  if (data.origin_zone !== undefined) {
+    if (
+      typeof data.origin_zone !== 'string' ||
+      !(ORIGIN_ZONES as readonly string[]).includes(data.origin_zone)
+    ) {
+      errors.push(`origin_zone must be one of ${ORIGIN_ZONES.join(', ')}`);
+    }
+  }
+
+  if (data.depends_on_tasks !== undefined && !isStringArray(data.depends_on_tasks)) {
+    errors.push('depends_on_tasks must be a string array when provided');
+  }
+
+  if (data.tech_feasibility !== undefined) {
+    if (!isPlainObject(data.tech_feasibility)) {
+      errors.push('tech_feasibility must be an object');
+    } else {
+      if (!isNonEmptyString(data.tech_feasibility.evaluated_at)) {
+        errors.push('tech_feasibility.evaluated_at must be a non-empty string');
+      }
+      if (!isNonEmptyString(data.tech_feasibility.selected_option)) {
+        errors.push('tech_feasibility.selected_option must be a non-empty string');
+      }
+      if (!Array.isArray(data.tech_feasibility.options_summary)) {
+        errors.push('tech_feasibility.options_summary must be an array');
+      } else {
+        data.tech_feasibility.options_summary.forEach((opt, idx) => {
+          if (!isPlainObject(opt)) {
+            errors.push(`tech_feasibility.options_summary[${idx}] must be an object`);
+            return;
+          }
+          if (!isNonEmptyString(opt.id)) {
+            errors.push(`tech_feasibility.options_summary[${idx}].id must be a non-empty string`);
+          }
+          if (!isNonEmptyString(opt.label)) {
+            errors.push(`tech_feasibility.options_summary[${idx}].label must be a non-empty string`);
+          }
+          if (
+            typeof opt.risk !== 'string' ||
+            !(FEASIBILITY_RISKS as readonly string[]).includes(opt.risk)
+          ) {
+            errors.push(
+              `tech_feasibility.options_summary[${idx}].risk must be one of ${FEASIBILITY_RISKS.join(', ')}`,
+            );
+          }
+        });
+      }
+    }
+  }
+
+  if (data.impl_outline !== undefined) {
+    if (!isPlainObject(data.impl_outline)) {
+      errors.push('impl_outline must be an object');
+    } else {
+      if (!isNonEmptyString(data.impl_outline.generated_by)) {
+        errors.push('impl_outline.generated_by must be a non-empty string');
+      }
+      if (!isStringArray(data.impl_outline.target_code_refs)) {
+        errors.push('impl_outline.target_code_refs must be a string array');
+      }
+      if (!isStringArray(data.impl_outline.schema_changes)) {
+        errors.push('impl_outline.schema_changes must be a string array');
+      }
+      if (!isStringArray(data.impl_outline.protected_reqs_impacted)) {
+        errors.push('impl_outline.protected_reqs_impacted must be a string array');
+      }
+      if (!Array.isArray(data.impl_outline.locked_ui_actions)) {
+        errors.push('impl_outline.locked_ui_actions must be an array');
+      } else {
+        data.impl_outline.locked_ui_actions.forEach((act, idx) => {
+          if (!isPlainObject(act)) {
+            errors.push(`impl_outline.locked_ui_actions[${idx}] must be an object`);
+            return;
+          }
+          if (!isNonEmptyString(act.screen_id)) {
+            errors.push(`impl_outline.locked_ui_actions[${idx}].screen_id must be a non-empty string`);
+          }
+          if (!isStringArray(act.actions)) {
+            errors.push(`impl_outline.locked_ui_actions[${idx}].actions must be a string array`);
+          }
+        });
+      }
+    }
+  }
+
+  if (data.human_signatures !== undefined) {
+    if (!isPlainObject(data.human_signatures)) {
+      errors.push('human_signatures must be an object');
+    } else {
+      validateHumanSignatureRecord(
+        data.human_signatures.pm_intent_sign,
+        'human_signatures.pm_intent_sign',
+        errors,
+      );
+      validateHumanSignatureRecord(
+        data.human_signatures.tech_outline_sign,
+        'human_signatures.tech_outline_sign',
+        errors,
+      );
+      validateHumanSignatureRecord(
+        data.human_signatures.final_prod_sign,
+        'human_signatures.final_prod_sign',
+        errors,
+      );
+    }
+  }
+
+  if (data.matori_handoff !== undefined) {
+    if (!isPlainObject(data.matori_handoff)) {
+      errors.push('matori_handoff must be an object');
+    } else {
+      if (!isNonEmptyString(data.matori_handoff.target_hub)) {
+        errors.push('matori_handoff.target_hub must be a non-empty string');
+      }
+      if (!isNonEmptyString(data.matori_handoff.dispatched_at)) {
+        errors.push('matori_handoff.dispatched_at must be a non-empty string');
+      }
+      if (!isNonEmptyString(data.matori_handoff.harness_hash)) {
+        errors.push('matori_handoff.harness_hash must be a non-empty string');
+      }
+    }
+  }
+
+  if (data.verification_report !== undefined) {
+    if (!isPlainObject(data.verification_report)) {
+      errors.push('verification_report must be an object');
+    } else {
+      if (typeof data.verification_report.strict_verify_pass !== 'boolean') {
+        errors.push('verification_report.strict_verify_pass must be a boolean');
+      }
+      if (!isStringArray(data.verification_report.unmapped_code_changes)) {
+        errors.push('verification_report.unmapped_code_changes must be a string array');
+      }
+      if (!isStringArray(data.verification_report.mutated_ui_actions)) {
+        errors.push('verification_report.mutated_ui_actions must be a string array');
+      }
+      if (
+        typeof data.verification_report.security_hub_verdict !== 'string' ||
+        !(SECURITY_HUB_VERDICTS as readonly string[]).includes(
+          data.verification_report.security_hub_verdict,
+        )
+      ) {
+        errors.push(
+          `verification_report.security_hub_verdict must be one of ${SECURITY_HUB_VERDICTS.join(', ')}`,
+        );
+      }
+    }
+  }
+
+  return finalizeResult('TaskDataV3', errors, opts);
+}
+
+export function assertTaskDataV3(data: unknown): asserts data is TaskDataV3 {
+  validateTaskDataV3(data, { throwOnError: true });
+}
+
+export function validateRulePatchData(
+  data: unknown,
+  opts?: ValidateOptions,
+): ValidationResult {
+  const errors: string[] = [];
+
+  if (!isPlainObject(data)) {
+    return finalizeResult('RulePatchData', ['RulePatchData must be a non-null object'], opts);
+  }
+
+  if (!isNonEmptyString(data.id)) {
+    errors.push('id must be a non-empty string');
+  }
+  if (!isNonEmptyString(data.created_at)) {
+    errors.push('created_at must be a non-empty string');
+  }
+  if (!isNonEmptyString(data.triggered_by_task)) {
+    errors.push('triggered_by_task must be a non-empty string');
+  }
+  if (!isNonEmptyString(data.triggered_by_req)) {
+    errors.push('triggered_by_req must be a non-empty string');
+  }
+
+  if (!isPlainObject(data.symptom)) {
+    errors.push('symptom must be an object');
+  } else {
+    if (!isNonEmptyString(data.symptom.expected_intent)) {
+      errors.push('symptom.expected_intent must be a non-empty string');
+    }
+    if (!isNonEmptyString(data.symptom.actual_output)) {
+      errors.push('symptom.actual_output must be a non-empty string');
+    }
+  }
+
+  if (
+    typeof data.root_cause_stage !== 'string' ||
+    !(ROOT_CAUSE_STAGES as readonly string[]).includes(data.root_cause_stage)
+  ) {
+    errors.push(`root_cause_stage must be one of ${ROOT_CAUSE_STAGES.join(', ')}`);
+  }
+
+  if (!Array.isArray(data.applied_patches) || data.applied_patches.length === 0) {
+    errors.push('applied_patches must be a non-empty array');
+  } else {
+    data.applied_patches.forEach((p, idx) => {
+      if (!isPlainObject(p)) {
+        errors.push(`applied_patches[${idx}] must be an object`);
+        return;
+      }
+      if (
+        typeof p.target_type !== 'string' ||
+        !(RULE_PATCH_TARGET_TYPES as readonly string[]).includes(p.target_type)
+      ) {
+        errors.push(
+          `applied_patches[${idx}].target_type must be one of ${RULE_PATCH_TARGET_TYPES.join(', ')}`,
+        );
+      }
+      const hasPayload =
+        isNonEmptyString(p.added_rule) ||
+        isNonEmptyString(p.added_common_mistake) ||
+        isNonEmptyString(p.added_mandatory_question);
+      if (!hasPayload) {
+        errors.push(
+          `applied_patches[${idx}] must specify at least one of added_rule, added_common_mistake, or added_mandatory_question`,
+        );
+      }
+    });
+  }
+
+  if (!isNonEmptyString(data.verified_by)) {
+    errors.push('verified_by must be a non-empty string');
+  }
+
+  return finalizeResult('RulePatchData', errors, opts);
+}
+
+export function assertRulePatchData(data: unknown): asserts data is RulePatchData {
+  validateRulePatchData(data, { throwOnError: true });
+}
+
+export function validateReqSpec(
+  data: unknown,
+  opts?: ValidateOptions,
+): ValidationResult {
+  const errors: string[] = [];
+
+  if (!isPlainObject(data)) {
+    return finalizeResult('ReqSpec', ['ReqSpec must be a non-null object'], opts);
+  }
+
+  if (!isNonEmptyString(data.id)) {
+    errors.push('id must be a non-empty string');
+  }
+  if (!isNonEmptyString(data.title)) {
+    errors.push('title must be a non-empty string');
+  }
+  if (!isNonEmptyString(data.priority)) {
+    errors.push('priority must be a non-empty string');
+  }
+  if (typeof data.description !== 'string') {
+    errors.push('description must be a string');
+  }
+  if (!isNonEmptyString(data.status)) {
+    errors.push('status must be a non-empty string');
+  }
+  if (!isNonEmptyString(data.created)) {
+    errors.push('created must be a non-empty string');
+  }
+  if (data.code_refs !== undefined && !isStringArray(data.code_refs)) {
+    errors.push('code_refs must be a string array when provided');
+  }
+  if (data.test_refs !== undefined && !isStringArray(data.test_refs)) {
+    errors.push('test_refs must be a string array when provided');
+  }
+  if (data.ai_context !== undefined && data.ai_context !== null) {
+    if (!isPlainObject(data.ai_context)) {
+      errors.push('ai_context must be an object or null');
+    } else {
+      if (typeof data.ai_context.summary !== 'string') {
+        errors.push('ai_context.summary must be a string');
+      }
+      if (!isStringArray(data.ai_context.key_rules)) {
+        errors.push('ai_context.key_rules must be a string array');
+      }
+      if (!isStringArray(data.ai_context.common_mistakes)) {
+        errors.push('ai_context.common_mistakes must be a string array');
+      }
+    }
+  }
+  if (data.history !== undefined && !Array.isArray(data.history)) {
+    errors.push('history must be an array when provided');
+  }
+
+  return finalizeResult('ReqSpec', errors, opts);
+}
+
+export function assertReqSpec(data: unknown): asserts data is Record<string, unknown> {
+  validateReqSpec(data, { throwOnError: true });
+}
