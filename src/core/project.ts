@@ -15,6 +15,15 @@ import {
   assertRulePatchData,
   validateReqSpec,
   assertReqSpec,
+  validateUnknownData,
+  assertUnknownData,
+  CASE_KINDS,
+  PROOF_TYPES,
+  VERIFIER_AUTHORITIES,
+  VERIFICATION_CONFIDENCES,
+  UNKNOWN_STATUSES,
+  UNKNOWN_SEVERITIES,
+  UNKNOWN_DISPOSITIONS,
   type ValidationResult,
   type ValidateOptions,
   type KickoffData,
@@ -37,7 +46,22 @@ import {
   type AppliedRulePatch,
   type RootCauseStage,
   type RulePatchTargetType,
+  type CaseKind,
+  type ProofType,
+  type VerifierAuthority,
+  type VerificationConfidence,
+  type ReqDepthLevel,
+  type ReqClauseL5,
+  type ReqClauseL4,
+  type ReqVerificationPolicy,
+  type UnknownStatus,
+  type UnknownSeverity,
+  type UnknownDisposition,
+  type RecommendedProbe,
+  type UnknownResolution,
+  type UnknownData,
 } from './schema-v3.js';
+import { writeCompiledMatrixMarkdown, rebuildMatrixFromSpecs } from './matrix.js';
 
 export {
   SchemaValidationError,
@@ -49,6 +73,16 @@ export {
   assertRulePatchData,
   validateReqSpec,
   assertReqSpec,
+  validateUnknownData,
+  assertUnknownData,
+  CASE_KINDS,
+  PROOF_TYPES,
+  VERIFIER_AUTHORITIES,
+  VERIFICATION_CONFIDENCES,
+  UNKNOWN_STATUSES,
+  UNKNOWN_SEVERITIES,
+  UNKNOWN_DISPOSITIONS,
+  rebuildMatrixFromSpecs,
   type ValidationResult,
   type ValidateOptions,
   type KickoffData,
@@ -70,6 +104,20 @@ export {
   type AppliedRulePatch,
   type RootCauseStage,
   type RulePatchTargetType,
+  type CaseKind,
+  type ProofType,
+  type VerifierAuthority,
+  type VerificationConfidence,
+  type ReqDepthLevel,
+  type ReqClauseL5,
+  type ReqClauseL4,
+  type ReqVerificationPolicy,
+  type UnknownStatus,
+  type UnknownSeverity,
+  type UnknownDisposition,
+  type RecommendedProbe,
+  type UnknownResolution,
+  type UnknownData,
 };
 
 export const FUGUE_DIR = '.fugue';
@@ -90,6 +138,7 @@ export const SUBDIRS = [
   'changes',
   'tasks',
   'workflows',
+  'unknowns',
 ];
 
 export interface CorruptedYamlDiagnostic {
@@ -363,6 +412,11 @@ export interface ReqSpec {
   policy_ref?: string | null;   // path to .fugue/policies/{domain}/{name}.md
   task_id?: string | null;      // TASK-NNN that generated this REQ
   methodology_ref?: string | null; // e.g. "ch05-traceability"
+  // v3.1 Granularity (L1~L5) & REA Verification Policy fields
+  parent_req?: string | null;
+  depth_level?: ReqDepthLevel;
+  clauses?: ReqClauseL4[];
+  verification_policy?: ReqVerificationPolicy | null;
   human_signatures?: Record<string, unknown> | null;
   revision?: number;
   history?: HistoryEntry[];
@@ -441,6 +495,11 @@ const PRESERVED_METADATA_FIELDS = [
   'assigned_model',
   'feedback',
   'target_code_refs',
+  'parent_req',
+  'depth_level',
+  'clauses',
+  'verification_policy',
+  'origin',
 ] as const;
 
 export interface SaveSpecOptions {
@@ -608,6 +667,11 @@ export function saveMatrix(fuguePath: string, matrix: TraceMatrix): void {
   const matrixDir = path.join(fuguePath, 'matrix');
   fs.mkdirSync(matrixDir, { recursive: true });
   saveYaml(path.join(matrixDir, 'matrix.yaml'), matrix);
+  try {
+    writeCompiledMatrixMarkdown(fuguePath);
+  } catch {
+    // Keep saveMatrix resilient if specs/config are in partial teardown state
+  }
 }
 
 // --- Staging ---
@@ -751,6 +815,17 @@ export function diffStagingVsSpecs(fuguePath: string): DiffEntry[] {
       if (stg.title !== ext.title) changes.push('title');
       if (stg.description !== ext.description) changes.push('description');
       if (stg.priority !== ext.priority) changes.push('priority');
+      if ((stg.parent_req ?? null) !== (ext.parent_req ?? null)) changes.push('parent_req');
+      if ((stg.depth_level ?? null) !== (ext.depth_level ?? null)) changes.push('depth_level');
+      if (JSON.stringify(stg.clauses ?? null) !== JSON.stringify(ext.clauses ?? null)) {
+        changes.push('clauses');
+      }
+      if (
+        JSON.stringify(stg.verification_policy ?? null) !==
+        JSON.stringify(ext.verification_policy ?? null)
+      ) {
+        changes.push('verification_policy');
+      }
       if (changes.length > 0) {
         entries.push({
           id: stg.id,
@@ -1187,6 +1262,105 @@ export function applyRulePatch(
   };
 }
 
+// --- First-Class Residual Unknowns Ledger (.fugue/unknowns/UNK-NNN.yaml) ---
+
+export function getUnknownsDir(fuguePath: string): string {
+  return path.join(fuguePath, 'unknowns');
+}
+
+export function nextUnknownId(fuguePath: string): string {
+  const unknownsDir = getUnknownsDir(fuguePath);
+  if (!fs.existsSync(unknownsDir)) return 'UNK-001';
+
+  const nums = fs
+    .readdirSync(unknownsDir)
+    .filter((f) => f.startsWith('UNK-') && f.endsWith('.yaml'))
+    .map((f) => parseInt(f.replace('UNK-', '').replace('.yaml', ''), 10))
+    .filter((n) => Number.isFinite(n));
+
+  if (nums.length === 0) return 'UNK-001';
+  const maxNum = Math.max(...nums);
+  return `UNK-${String(maxNum + 1).padStart(3, '0')}`;
+}
+
+export function saveUnknown(fuguePath: string, unk: UnknownData): void {
+  assertUnknownData(unk);
+  const unknownsDir = getUnknownsDir(fuguePath);
+  fs.mkdirSync(unknownsDir, { recursive: true });
+  const now = new Date().toISOString();
+  const existing = loadUnknown(fuguePath, unk.id);
+  const record: UnknownData = {
+    ...unk,
+    created_at: unk.created_at ?? existing?.created_at ?? now,
+    updated_at: unk.updated_at ?? now,
+  };
+  assertUnknownData(record);
+  saveYaml(path.join(unknownsDir, `${record.id}.yaml`), record);
+  Object.assign(unk, record);
+}
+
+export function loadUnknown(fuguePath: string, unkId: string): UnknownData | null {
+  const filePath = path.join(getUnknownsDir(fuguePath), `${unkId}.yaml`);
+  try {
+    const raw = loadYaml<UnknownData>(filePath);
+    if (!isValidLoadedRecord(raw, false)) return null;
+    if (typeof raw.question !== 'string' || raw.question.trim().length === 0) return null;
+    return raw;
+  } catch {
+    return null;
+  }
+}
+
+export function loadUnknownsWithDiagnostics(fuguePath: string): {
+  unknowns: UnknownData[];
+  corrupted_unknowns: CorruptedYamlDiagnostic[];
+} {
+  const unknownsDir = getUnknownsDir(fuguePath);
+  if (!fs.existsSync(unknownsDir)) {
+    return { unknowns: [], corrupted_unknowns: [] };
+  }
+
+  const files = fs
+    .readdirSync(unknownsDir)
+    .filter((f) => f.startsWith('UNK-') && f.endsWith('.yaml'))
+    .sort();
+
+  const unknowns: UnknownData[] = [];
+  const corrupted_unknowns: CorruptedYamlDiagnostic[] = [];
+
+  for (const file of files) {
+    const fullPath = path.join(unknownsDir, file);
+    try {
+      const raw = loadYaml<UnknownData>(fullPath);
+      if (
+        !isValidLoadedRecord(raw, false) ||
+        typeof raw.question !== 'string' ||
+        raw.question.trim().length === 0
+      ) {
+        corrupted_unknowns.push({
+          file,
+          path: fullPath,
+          error: 'Invalid UNK YAML structure (expected mapping with non-empty id and question)',
+        });
+        continue;
+      }
+      unknowns.push(raw);
+    } catch (err: unknown) {
+      corrupted_unknowns.push({
+        file,
+        path: fullPath,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  return { unknowns, corrupted_unknowns };
+}
+
+export function loadUnknowns(fuguePath: string): UnknownData[] {
+  return loadUnknownsWithDiagnostics(fuguePath).unknowns;
+}
+
 // --- Symbol-Aware Code Reference Verification (Hotfix 3) ---
 
 export interface CodeRefsAuditEvaluation {
@@ -1321,4 +1495,52 @@ export function evaluateCodeRefs(
     missingSymbols,
     detail: 'code file missing',
   };
+}
+
+/**
+ * Evaluate v3.1 verification_policy case_kind completeness and blocking high/critical unknowns.
+ * Returns empty array for legacy v2/v3 specs without verification_policy or blocking unknowns.
+ */
+export function evaluateReqV31Warnings(req: ReqSpec, unknowns: UnknownData[]): string[] {
+  const warnings: string[] = [];
+
+  if (
+    Array.isArray(req.verification_policy?.required_case_kinds) &&
+    req.verification_policy.required_case_kinds.length > 0 &&
+    Array.isArray(req.clauses)
+  ) {
+    const presentKinds = new Set<string>();
+    for (const clause of req.clauses) {
+      if (Array.isArray(clause.items)) {
+        for (const item of clause.items) {
+          if (typeof item.case_kind === 'string' && item.case_kind.trim().length > 0) {
+            presentKinds.add(item.case_kind.trim());
+          }
+        }
+      }
+    }
+    const missingKinds = req.verification_policy.required_case_kinds.filter(
+      (k) => !presentKinds.has(k),
+    );
+    if (missingKinds.length > 0) {
+      warnings.push(`missing required case_kinds: ${missingKinds.join(', ')}`);
+    }
+  }
+
+  const blockingHighUnknowns = unknowns.filter(
+    (u) =>
+      u.status !== 'resolved' &&
+      (u.severity === 'critical' || u.severity === 'high') &&
+      Array.isArray(u.blocking_reqs) &&
+      u.blocking_reqs.includes(req.id),
+  );
+  if (blockingHighUnknowns.length > 0) {
+    warnings.push(
+      `blocked by unresolved unknown(s): ${blockingHighUnknowns
+        .map((u) => `${u.id}[${u.severity}]`)
+        .join(', ')}`,
+    );
+  }
+
+  return warnings;
 }

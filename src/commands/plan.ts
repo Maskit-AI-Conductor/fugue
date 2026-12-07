@@ -20,6 +20,7 @@ import { getConductorAdapter } from '../models/registry.js';
 import { createEmptyMatrix } from '../core/matrix.js';
 import { DECOMPOSE_SYSTEM_PROMPT, buildDecomposeSystemPrompt, buildDecomposePrompt } from '../prompts/decompose.js';
 import { postProcessReqs } from '../core/postprocess.js';
+import { importTreeToFugue } from '../core/tree-importer.js';
 import { printSuccess, printError, printInfo, printWarning, createSpinner, printReqTable } from '../utils/display.js';
 
 export const planCommand = new Command('plan')
@@ -559,6 +560,41 @@ planCommand
       }
 
       console.log();
+    } catch (err: unknown) {
+      printError(err instanceof Error ? err.message : String(err));
+      process.exit(1);
+    }
+  });
+
+planCommand
+  .command('import-tree <treeFile>')
+  .description(
+    'Deterministically import an S3 L1~L5 requirement tree (JSON/YAML) into atomic REQ-*.yaml specs and MATRIX.md',
+  )
+  .option('--area <prefix>', 'Override domain area prefix for imported REQs (e.g. SCOP, PORT)')
+  .option('--apply', 'Save directly to .fugue/specs/ and rebuild matrix.yaml + MATRIX.md (default: .fugue/staging/)')
+  .action(async (treeFile: string, opts: { area?: string; apply?: boolean }) => {
+    try {
+      const fugueDir = requireFugueDir();
+      const result = importTreeToFugue(fugueDir, treeFile, {
+        areaPrefix: opts.area,
+        apply: opts.apply,
+      });
+
+      const destLabel = result.applied ? '.fugue/specs/' : '.fugue/staging/';
+      printSuccess(
+        `Imported S3 requirement tree: ${result.reqs_imported} REQs (${result.l4_clauses_total} L4 / ${result.l5_items_total} L5) → ${destLabel}`,
+      );
+      if (result.req_ids.length > 0) {
+        console.log(`  ${chalk.dim('REQs:')}   ${chalk.cyan(result.req_ids.join(', '))}`);
+      }
+      if (result.matrix_markdown_path) {
+        console.log(`  ${chalk.dim('Matrix:')} ${chalk.cyan(result.matrix_markdown_path)}`);
+      } else {
+        console.log(
+          `  ${chalk.dim('Next:')}   ${chalk.cyan('fugue snapshot apply')} — promote staged REQs to specs & compile MATRIX.md`,
+        );
+      }
     } catch (err: unknown) {
       printError(err instanceof Error ? err.message : String(err));
       process.exit(1);

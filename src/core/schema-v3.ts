@@ -1,11 +1,12 @@
 /**
- * FUGUE .fugue/ v3 runtime schema types and zero-dependency validators.
+ * FUGUE .fugue/ v3 & v3.1 runtime schema types and zero-dependency validators.
  *
  * Covers:
  * - KickoffData (.fugue/kickoff.yaml)
  * - TaskData v3 (.fugue/tasks/TASK-NNN.yaml)
  * - RulePatchData (.fugue/changes/RULE-PATCH-NNN.yaml)
- * - ReqSpec (.fugue/specs/REQ-*.yaml)
+ * - ReqSpec v3.1 (.fugue/specs/REQ-*.yaml — L1~L5 clauses & REA verification_policy)
+ * - UnknownData v3.1 (.fugue/unknowns/UNK-NNN.yaml — Fail-Closed residual unknowns ledger)
  */
 
 export interface ValidationResult {
@@ -249,6 +250,113 @@ export interface RulePatchData {
   root_cause_stage: RootCauseStage;
   applied_patches: AppliedRulePatch[];
   verified_by: string;
+  [key: string]: unknown;
+}
+
+// =============================================
+// 4. ReqSpec v3.1 Extensions (L1~L5 Clauses & REA Verification Policy)
+// =============================================
+
+export const CASE_KINDS = [
+  'positive',
+  'negative',
+  'malformed',
+  'cancellation',
+  'teardown',
+] as const;
+export type CaseKind = (typeof CASE_KINDS)[number];
+
+export const PROOF_TYPES = ['screen', 'api', 'unit', 'e2e', 'doc'] as const;
+export type ProofType = (typeof PROOF_TYPES)[number];
+
+export const VERIFIER_AUTHORITIES = [
+  'unit',
+  'integration',
+  'protocol',
+  'renderer',
+  'e2e',
+  'packaged-process',
+  'native-abi',
+  'live-observation',
+  'external',
+] as const;
+export type VerifierAuthority = (typeof VERIFIER_AUTHORITIES)[number];
+
+export const VERIFICATION_CONFIDENCES = ['observed', 'derived', 'inferred'] as const;
+export type VerificationConfidence = (typeof VERIFICATION_CONFIDENCES)[number];
+
+export type ReqDepthLevel = 1 | 2 | 3 | 4 | 5;
+
+export interface ReqClauseL5 {
+  id: string;
+  rule: string;
+  case_kind?: CaseKind;
+  proof_type?: ProofType;
+  test_ref?: string;
+  evidence_id?: string;
+}
+
+export interface ReqClauseL4 {
+  id: string;
+  title: string;
+  screen_id?: string;
+  locked_actions?: string[];
+  items: ReqClauseL5[];
+}
+
+export interface ReqVerificationPolicy {
+  required_case_kinds?: CaseKind[];
+  required_authority?: VerifierAuthority;
+  confidence?: VerificationConfidence;
+  evidence_ids?: string[];
+}
+
+// =============================================
+// 5. UnknownData v3.1 (.fugue/unknowns/UNK-NNN.yaml)
+// =============================================
+
+export const UNKNOWN_STATUSES = [
+  'open',
+  'investigating',
+  'blocked',
+  'contradicted',
+  'resolved',
+] as const;
+export type UnknownStatus = (typeof UNKNOWN_STATUSES)[number];
+
+export const UNKNOWN_SEVERITIES = ['low', 'medium', 'high', 'critical'] as const;
+export type UnknownSeverity = (typeof UNKNOWN_SEVERITIES)[number];
+
+export const UNKNOWN_DISPOSITIONS = ['verified', 'withdrawn', 'out-of-scope'] as const;
+export type UnknownDisposition = (typeof UNKNOWN_DISPOSITIONS)[number];
+
+export interface RecommendedProbe {
+  operation: string;
+  rationale: string;
+}
+
+export interface UnknownResolution {
+  disposition: UnknownDisposition;
+  rationale: string;
+  evidence_ids: string[];
+  resolved_at?: string;
+}
+
+export interface UnknownData {
+  id: string;
+  source_unknown_id?: string;
+  question: string;
+  status: UnknownStatus;
+  severity: UnknownSeverity;
+  domain: string;
+  blocking_reqs: string[];
+  supporting_evidence_ids?: string[];
+  contradicting_evidence_ids?: string[];
+  required_authority?: string | null;
+  recommended_probes?: RecommendedProbe[];
+  resolution?: UnknownResolution | null;
+  created_at?: string;
+  updated_at?: string;
   [key: string]: unknown;
 }
 
@@ -759,9 +867,255 @@ export function validateReqSpec(
     errors.push('history must be an array when provided');
   }
 
+  // v3.1 optional fields: parent_req, depth_level, clauses, verification_policy
+  if (data.parent_req !== undefined && data.parent_req !== null) {
+    if (!isNonEmptyString(data.parent_req)) {
+      errors.push('parent_req must be a non-empty string when provided');
+    }
+  }
+
+  if (data.depth_level !== undefined && data.depth_level !== null) {
+    if (
+      typeof data.depth_level !== 'number' ||
+      !Number.isInteger(data.depth_level) ||
+      data.depth_level < 1 ||
+      data.depth_level > 5
+    ) {
+      errors.push('depth_level must be an integer between 1 and 5 when provided');
+    }
+  }
+
+  if (data.clauses !== undefined && data.clauses !== null) {
+    if (!Array.isArray(data.clauses)) {
+      errors.push('clauses must be an array when provided');
+    } else {
+      data.clauses.forEach((clause, idx) => {
+        if (!isPlainObject(clause)) {
+          errors.push(`clauses[${idx}] must be an object`);
+          return;
+        }
+        if (!isNonEmptyString(clause.id)) {
+          errors.push(`clauses[${idx}].id must be a non-empty string`);
+        }
+        if (!isNonEmptyString(clause.title)) {
+          errors.push(`clauses[${idx}].title must be a non-empty string`);
+        }
+        if (clause.screen_id !== undefined && clause.screen_id !== null && typeof clause.screen_id !== 'string') {
+          errors.push(`clauses[${idx}].screen_id must be a string when provided`);
+        }
+        if (clause.locked_actions !== undefined && !isStringArray(clause.locked_actions)) {
+          errors.push(`clauses[${idx}].locked_actions must be a string array when provided`);
+        }
+        if (!Array.isArray(clause.items)) {
+          errors.push(`clauses[${idx}].items must be an array`);
+        } else {
+          clause.items.forEach((item, j) => {
+            if (!isPlainObject(item)) {
+              errors.push(`clauses[${idx}].items[${j}] must be an object`);
+              return;
+            }
+            if (!isNonEmptyString(item.id)) {
+              errors.push(`clauses[${idx}].items[${j}].id must be a non-empty string`);
+            }
+            if (!isNonEmptyString(item.rule)) {
+              errors.push(`clauses[${idx}].items[${j}].rule must be a non-empty string`);
+            }
+            if (
+              item.case_kind !== undefined &&
+              (typeof item.case_kind !== 'string' ||
+                !(CASE_KINDS as readonly string[]).includes(item.case_kind))
+            ) {
+              errors.push(
+                `clauses[${idx}].items[${j}].case_kind must be one of ${CASE_KINDS.join(', ')}`,
+              );
+            }
+            if (
+              item.proof_type !== undefined &&
+              (typeof item.proof_type !== 'string' ||
+                !(PROOF_TYPES as readonly string[]).includes(item.proof_type))
+            ) {
+              errors.push(
+                `clauses[${idx}].items[${j}].proof_type must be one of ${PROOF_TYPES.join(', ')}`,
+              );
+            }
+            if (item.test_ref !== undefined && typeof item.test_ref !== 'string') {
+              errors.push(`clauses[${idx}].items[${j}].test_ref must be a string when provided`);
+            }
+            if (item.evidence_id !== undefined && typeof item.evidence_id !== 'string') {
+              errors.push(`clauses[${idx}].items[${j}].evidence_id must be a string when provided`);
+            }
+          });
+        }
+      });
+    }
+  }
+
+  if (data.verification_policy !== undefined && data.verification_policy !== null) {
+    if (!isPlainObject(data.verification_policy)) {
+      errors.push('verification_policy must be an object when provided');
+    } else {
+      const vp = data.verification_policy;
+      if (vp.required_case_kinds !== undefined) {
+        if (
+          !Array.isArray(vp.required_case_kinds) ||
+          !vp.required_case_kinds.every(
+            (k) => typeof k === 'string' && (CASE_KINDS as readonly string[]).includes(k),
+          )
+        ) {
+          errors.push(
+            `verification_policy.required_case_kinds must be an array of [${CASE_KINDS.join(', ')}]`,
+          );
+        }
+      }
+      if (
+        vp.required_authority !== undefined &&
+        (typeof vp.required_authority !== 'string' ||
+          !(VERIFIER_AUTHORITIES as readonly string[]).includes(vp.required_authority))
+      ) {
+        errors.push(
+          `verification_policy.required_authority must be one of ${VERIFIER_AUTHORITIES.join(', ')}`,
+        );
+      }
+      if (
+        vp.confidence !== undefined &&
+        (typeof vp.confidence !== 'string' ||
+          !(VERIFICATION_CONFIDENCES as readonly string[]).includes(vp.confidence))
+      ) {
+        errors.push(
+          `verification_policy.confidence must be one of ${VERIFICATION_CONFIDENCES.join(', ')}`,
+        );
+      }
+      if (vp.evidence_ids !== undefined && !isStringArray(vp.evidence_ids)) {
+        errors.push('verification_policy.evidence_ids must be a string array when provided');
+      }
+    }
+  }
+
   return finalizeResult('ReqSpec', errors, opts);
 }
 
 export function assertReqSpec(data: unknown): asserts data is Record<string, unknown> {
   validateReqSpec(data, { throwOnError: true });
+}
+
+export function validateUnknownData(
+  data: unknown,
+  opts?: ValidateOptions,
+): ValidationResult {
+  const errors: string[] = [];
+
+  if (!isPlainObject(data)) {
+    return finalizeResult('UnknownData', ['UnknownData must be a non-null object'], opts);
+  }
+
+  if (!isNonEmptyString(data.id)) {
+    errors.push('id must be a non-empty string');
+  }
+  if (data.source_unknown_id !== undefined && typeof data.source_unknown_id !== 'string') {
+    errors.push('source_unknown_id must be a string when provided');
+  }
+  if (!isNonEmptyString(data.question)) {
+    errors.push('question must be a non-empty string');
+  }
+  if (
+    typeof data.status !== 'string' ||
+    !(UNKNOWN_STATUSES as readonly string[]).includes(data.status)
+  ) {
+    errors.push(`status must be one of ${UNKNOWN_STATUSES.join(', ')}`);
+  }
+  if (
+    typeof data.severity !== 'string' ||
+    !(UNKNOWN_SEVERITIES as readonly string[]).includes(data.severity)
+  ) {
+    errors.push(`severity must be one of ${UNKNOWN_SEVERITIES.join(', ')}`);
+  }
+  if (!isNonEmptyString(data.domain)) {
+    errors.push('domain must be a non-empty string');
+  }
+  if (!isStringArray(data.blocking_reqs)) {
+    errors.push('blocking_reqs must be a string array');
+  }
+  if (data.supporting_evidence_ids !== undefined && !isStringArray(data.supporting_evidence_ids)) {
+    errors.push('supporting_evidence_ids must be a string array when provided');
+  }
+  if (
+    data.contradicting_evidence_ids !== undefined &&
+    !isStringArray(data.contradicting_evidence_ids)
+  ) {
+    errors.push('contradicting_evidence_ids must be a string array when provided');
+  }
+  if (
+    data.required_authority !== undefined &&
+    data.required_authority !== null &&
+    typeof data.required_authority !== 'string'
+  ) {
+    errors.push('required_authority must be a string or null when provided');
+  }
+
+  if (data.recommended_probes !== undefined) {
+    if (!Array.isArray(data.recommended_probes)) {
+      errors.push('recommended_probes must be an array when provided');
+    } else {
+      data.recommended_probes.forEach((probe, idx) => {
+        if (!isPlainObject(probe)) {
+          errors.push(`recommended_probes[${idx}] must be an object`);
+          return;
+        }
+        if (!isNonEmptyString(probe.operation)) {
+          errors.push(`recommended_probes[${idx}].operation must be a non-empty string`);
+        }
+        if (!isNonEmptyString(probe.rationale)) {
+          errors.push(`recommended_probes[${idx}].rationale must be a non-empty string`);
+        }
+      });
+    }
+  }
+
+  if (data.created_at !== undefined && typeof data.created_at !== 'string') {
+    errors.push('created_at must be a string when provided');
+  }
+  if (data.updated_at !== undefined && typeof data.updated_at !== 'string') {
+    errors.push('updated_at must be a string when provided');
+  }
+
+  // Fail-Closed resolution validation
+  if (data.status === 'resolved' && (data.resolution === undefined || data.resolution === null)) {
+    errors.push('Fail-closed: resolution object is required when status is resolved');
+  }
+
+  if (data.resolution !== undefined && data.resolution !== null) {
+    if (!isPlainObject(data.resolution)) {
+      errors.push('resolution must be an object or null');
+    } else {
+      const res = data.resolution;
+      if (
+        typeof res.disposition !== 'string' ||
+        !(UNKNOWN_DISPOSITIONS as readonly string[]).includes(res.disposition)
+      ) {
+        errors.push(`resolution.disposition must be one of ${UNKNOWN_DISPOSITIONS.join(', ')}`);
+      }
+      if (!isNonEmptyString(res.rationale)) {
+        errors.push('resolution.rationale must be a non-empty string');
+      }
+      if (!isStringArray(res.evidence_ids)) {
+        errors.push('resolution.evidence_ids must be a string array');
+      } else if (res.disposition === 'verified') {
+        const validEvidenceIds = res.evidence_ids.filter((id) => isNonEmptyString(id));
+        if (validEvidenceIds.length < 1) {
+          errors.push(
+            'Fail-closed: resolution.evidence_ids must contain at least one observed evidence ID when disposition is verified',
+          );
+        }
+      }
+      if (res.resolved_at !== undefined && typeof res.resolved_at !== 'string') {
+        errors.push('resolution.resolved_at must be a string when provided');
+      }
+    }
+  }
+
+  return finalizeResult('UnknownData', errors, opts);
+}
+
+export function assertUnknownData(data: unknown): asserts data is UnknownData {
+  validateUnknownData(data, { throwOnError: true });
 }

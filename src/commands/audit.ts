@@ -12,7 +12,9 @@ import {
   loadSpecsWithDiagnostics,
   loadMatrix,
   loadModels,
+  loadUnknowns,
   evaluateCodeRefs,
+  evaluateReqV31Warnings,
 } from '../core/project.js';
 import { getConductorAdapter } from '../models/registry.js';
 import { AUDIT_SYSTEM_PROMPT, buildAuditPrompt } from '../prompts/audit.js';
@@ -51,6 +53,7 @@ export const auditCommand = new Command('audit')
       }
 
       const matrix = loadMatrix(fugueDir);
+      const unknowns = loadUnknowns(fugueDir);
       const entries = matrix?.entries ?? {};
       const root = path.dirname(fugueDir);
       const fileCache = new Map<string, string | null>();
@@ -71,10 +74,27 @@ export const auditCommand = new Command('audit')
         const testRefs = entry.test_refs ?? req.test_refs ?? [];
 
         const codeEval = evaluateCodeRefs(root, codeRefs, fileCache);
-        const hasTest = testRefs.length > 0;
+        const hasClauseTest =
+          Array.isArray(req.clauses) &&
+          req.clauses.some(
+            (c) =>
+              Array.isArray(c.items) &&
+              c.items.some((it) => typeof it.test_ref === 'string' && it.test_ref.trim().length > 0),
+          );
+        const hasTest = testRefs.length > 0 || hasClauseTest;
+        const v31Warnings = evaluateReqV31Warnings(req, unknowns);
 
         if (!codeEval.hasCode) {
-          if (['CONFIRMED', 'DRAFT'].includes(req.status)) {
+          if (v31Warnings.length > 0) {
+            const baseDetail = ['CONFIRMED', 'DRAFT'].includes(req.status)
+              ? 'not implemented'
+              : 'no code mapped';
+            results.warn.push({
+              id: req.id,
+              title: req.title,
+              detail: `${baseDetail}; ${v31Warnings.join('; ')}`,
+            });
+          } else if (['CONFIRMED', 'DRAFT'].includes(req.status)) {
             results.new.push({ id: req.id, title: req.title, detail: 'not implemented' });
           } else {
             results.warn.push({ id: req.id, title: req.title, detail: 'no code mapped' });
@@ -82,7 +102,15 @@ export const auditCommand = new Command('audit')
         } else if (!codeEval.valid) {
           results.stale.push({ id: req.id, title: req.title, detail: codeEval.detail });
         } else if (!hasTest) {
-          results.warn.push({ id: req.id, title: req.title, detail: 'no tests' });
+          const detail =
+            v31Warnings.length > 0 ? `no tests; ${v31Warnings.join('; ')}` : 'no tests';
+          results.warn.push({ id: req.id, title: req.title, detail });
+        } else if (v31Warnings.length > 0) {
+          results.warn.push({
+            id: req.id,
+            title: req.title,
+            detail: v31Warnings.join('; '),
+          });
         } else {
           results.pass.push({ id: req.id, title: req.title, detail: 'ok' });
         }

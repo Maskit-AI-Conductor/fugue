@@ -58,6 +58,14 @@ server.tool('fugue_snapshot_scan', 'Scan project files for snapshot', { path: z.
 
 server.tool('fugue_snapshot_save', 'Save snapshot results to staging. reqs and agents are JSON array strings.', { reqs: z.string().describe('JSON array of requirements'), agents: z.string().optional().describe('JSON array of agent definitions'), path: z.string().optional() }, async (args) => call('fugue_snapshot_save', args));
 
+server.tool('fugue_sync', 'Sync git commits to traceability matrix and compile MATRIX.md', { since: z.string().optional(), dryRun: z.boolean().optional(), checkMatrix: z.boolean().optional(), path: z.string().optional() }, async (args) => call('fugue_sync', args));
+
+server.tool('fugue_impact', 'Reverse backlink graph explorer for file, file#symbol, screen ID, policy path, or parent REQ-ID', { target: z.string(), path: z.string().optional() }, async (args) => call('fugue_impact', args));
+
+server.tool('fugue_import_rea', 'Deterministically import REA obligation/evidence bundle into Fugue REQs and Unknowns', { bundlePath: z.string().optional(), areaPrefix: z.string().optional(), apply: z.boolean().optional(), syncKickoff: z.boolean().optional(), path: z.string().optional() }, async (args) => call('fugue_import_rea', args));
+
+server.tool('fugue_import_tree', 'Deterministically import S3 L1~L5 requirement tree into atomic REQ-*.yaml specs and MATRIX.md', { treePath: z.string().optional(), areaPrefix: z.string().optional(), apply: z.boolean().optional(), path: z.string().optional() }, async (args) => call('fugue_import_tree', args));
+
 // Start
 const transport = new StdioServerTransport();
 await server.connect(transport);

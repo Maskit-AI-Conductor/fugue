@@ -12,6 +12,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import yaml from 'js-yaml';
 import { writeFileAtomic } from '../utils/yaml.js';
 import {
   loadConfig,
@@ -19,11 +20,14 @@ import {
   loadTask,
   loadSpecs,
   loadRulePatches,
+  loadUnknowns,
   type ReqSpec,
   type TaskData,
 } from './project.js';
+import { extractReqArea } from './matrix.js';
 
 export const HARNESS_HASH_HEADER_REGEX = /^<!--\s*fugue-harness-sha256:\s*([0-9a-f]{64})\s*-->\n/;
+export const MAX_POLICY_SECTION_CHARS = 4000;
 
 export interface CompileHarnessOptions {
   taskId?: string;
@@ -34,6 +38,7 @@ export interface CompiledPolicyEntry {
   relPath: string;
   fullPath: string;
   content: string;
+  areas?: string[];
 }
 
 export interface CompiledHarness {
@@ -48,6 +53,7 @@ export interface CompiledHarness {
     reqs_count: number;
     rule_patches_count: number;
     missing_assets_pending: number;
+    blocking_unknowns_count?: number;
   };
 }
 
@@ -65,10 +71,157 @@ function compareLex(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
+function parsePolicyFrontmatterAreas(markdown: string): string[] | undefined {
+  if (!markdown.startsWith('---\n')) return undefined;
+  const endMatch = markdown.indexOf('\n---', 4);
+  if (endMatch < 0) return undefined;
+  const afterDelimiter = markdown.slice(endMatch + 4);
+  if (afterDelimiter.length > 0 && !afterDelimiter.startsWith('\n')) return undefined;
+
+  const yamlText = markdown.slice(4, endMatch);
+  try {
+    const parsed = yaml.load(yamlText);
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+      return undefined;
+    }
+    const rawAreas = (parsed as Record<string, unknown>).areas;
+    if (!Array.isArray(rawAreas)) return undefined;
+    const areas = rawAreas
+      .filter((a): a is string => typeof a === 'string' && a.trim().length > 0)
+      .map((a) => a.trim().toUpperCase());
+    return areas.length > 0 ? areas : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function slugifyHeading(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[`*_~]/g, '')
+    .replace(/[^\p{L}\p{N}\s-]/gu, '')
+    .trim()
+    .replace(/\s+/g, '-');
+}
+
+/**
+ * Extract a single Markdown heading section (`# <heading>` .. right before next same/higher heading),
+ * ignoring `#` lines inside fenced code blocks, and enforce a safe max character budget.
+ */
+export function extractMarkdownSection(
+  markdownContent: string,
+  headingAnchor: string,
+  maxChars = MAX_POLICY_SECTION_CHARS,
+): string | null {
+  const query = headingAnchor.trim();
+  if (!query) return null;
+
+  const queryLower = query.toLowerCase();
+  const querySlug = slugifyHeading(query);
+  const lines = markdownContent.replace(/\r\n/g, '\n').split('\n');
+
+  let inFence = false;
+  let fenceMarker = '';
+  let startIdx = -1;
+  let targetLevel = 0;
+  let endIdx = lines.length;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const fenceMatch = line.match(/^\s*(`{3,}|~{3,})/);
+    if (fenceMatch) {
+      const markerChar = fenceMatch[1][0];
+      if (!inFence) {
+        inFence = true;
+        fenceMarker = markerChar;
+      } else if (markerChar === fenceMarker) {
+        inFence = false;
+        fenceMarker = '';
+      }
+      continue;
+    }
+    if (inFence) continue;
+
+    const headingMatch = line.match(/^(#{1,6})\s+(.+?)\s*#*\s*$/);
+    if (!headingMatch) continue;
+
+    const level = headingMatch[1].length;
+    const rawText = headingMatch[2].trim();
+    const cleanText = rawText.replace(/[`*_~]/g, '').trim();
+    const cleanLower = cleanText.toLowerCase();
+
+    if (startIdx < 0) {
+      const matched =
+        rawText === query ||
+        rawText.toLowerCase() === queryLower ||
+        cleanLower === queryLower ||
+        (querySlug.length > 0 && slugifyHeading(cleanText) === querySlug) ||
+        cleanLower.endsWith(`. ${queryLower}`);
+      if (matched) {
+        startIdx = i;
+        targetLevel = level;
+      }
+    } else if (level <= targetLevel) {
+      endIdx = i;
+      break;
+    }
+  }
+
+  if (startIdx < 0) return null;
+
+  let sliced = lines.slice(startIdx, endIdx).join('\n').trim();
+  if (sliced.length > maxChars) {
+    sliced = `${sliced.slice(0, maxChars).trimEnd()}\n...(truncated to ${maxChars} chars budget)`;
+  }
+  return sliced;
+}
+
+function resolvePolicyRefSectionSlice(
+  policyRef: string | null | undefined,
+  projectRoot: string,
+  fuguePath: string,
+): string | null {
+  if (typeof policyRef !== 'string') return null;
+  const hashIdx = policyRef.indexOf('#');
+  if (hashIdx <= 0 || hashIdx >= policyRef.length - 1) return null;
+
+  const relFile = policyRef.slice(0, hashIdx).trim();
+  const anchor = policyRef.slice(hashIdx + 1).trim();
+  if (!relFile || !anchor) return null;
+
+  const candidates = [
+    path.resolve(projectRoot, relFile),
+    path.resolve(fuguePath, relFile),
+    path.resolve(fuguePath, 'policies', relFile),
+  ];
+
+  const normalizedRoot = path.resolve(projectRoot);
+  for (const cand of candidates) {
+    if (cand !== normalizedRoot && !cand.startsWith(normalizedRoot + path.sep)) {
+      continue;
+    }
+    try {
+      if (fs.existsSync(cand) && fs.statSync(cand).isFile()) {
+        const content = fs.readFileSync(cand, 'utf-8');
+        const section = extractMarkdownSection(content, anchor);
+        if (section) return section;
+      }
+    } catch {
+      // ignore unreadable candidate
+    }
+  }
+  return null;
+}
+
 /**
  * Recursively collect all .md files under .fugue/policies/ in deterministic POSIX path order.
+ * If filterAreas is provided (task-scoped compilation), policies with `areas:` frontmatter
+ * are included only when intersecting filterAreas; policies without `areas:` are always included.
  */
-export function collectPolicyFiles(fuguePath: string): CompiledPolicyEntry[] {
+export function collectPolicyFiles(
+  fuguePath: string,
+  filterAreas?: Set<string>,
+): CompiledPolicyEntry[] {
   const policiesRoot = path.join(fuguePath, 'policies');
   if (!fs.existsSync(policiesRoot)) return [];
 
@@ -87,7 +240,17 @@ export function collectPolicyFiles(fuguePath: string): CompiledPolicyEntry[] {
           .split(path.sep)
           .join('/');
         const raw = fs.readFileSync(fullPath, 'utf-8').replace(/\r\n/g, '\n').trim();
-        collected.push({ relPath, fullPath, content: raw });
+        const areas = parsePolicyFrontmatterAreas(raw);
+        if (filterAreas && areas && areas.length > 0) {
+          const intersects = areas.some((a) => filterAreas.has(a));
+          if (!intersects) continue;
+        }
+        collected.push({
+          relPath,
+          fullPath,
+          content: raw,
+          ...(areas ? { areas } : {}),
+        });
       }
     }
   }
@@ -242,9 +405,18 @@ function renderTaskSection(
   return lines;
 }
 
-function renderReqBlock(req: ReqSpec): string[] {
+function renderReqBlock(
+  req: ReqSpec,
+  projectRoot?: string,
+  fuguePath?: string,
+): string[] {
   const lines: string[] = [];
   lines.push(`### ${req.id}: ${req.title} [\`${req.status}\` | \`${req.priority}\`]`);
+
+  if (req.parent_req) {
+    const depthSuffix = req.depth_level ? ` (Depth: \`L${req.depth_level}\`)` : '';
+    lines.push(`- **Parent Requirement**: \`${req.parent_req}\`${depthSuffix}`);
+  }
 
   if (req.ai_context) {
     lines.push(`- **Summary**: ${req.ai_context.summary || req.title}`);
@@ -274,8 +446,40 @@ function renderReqBlock(req: ReqSpec): string[] {
     }
   }
 
+  if (Array.isArray(req.clauses) && req.clauses.length > 0) {
+    lines.push('- **Structured Clauses (L4 → L5)**:');
+    for (const clause of req.clauses) {
+      const screenLabel = clause.screen_id ? ` [Screen: \`${clause.screen_id}\`]` : '';
+      const lockedLabel =
+        Array.isArray(clause.locked_actions) && clause.locked_actions.length > 0
+          ? ` (Locked UI: ${clause.locked_actions.join(', ')})`
+          : '';
+      lines.push(`  - **[${clause.id}]** ${clause.title}${screenLabel}${lockedLabel}`);
+      if (Array.isArray(clause.items)) {
+        for (const item of clause.items) {
+          const tags: string[] = [];
+          if (item.case_kind) tags.push(item.case_kind);
+          if (item.proof_type) tags.push(`proof:${item.proof_type}`);
+          if (item.test_ref) tags.push(`test:${item.test_ref}`);
+          const tagPart = tags.length > 0 ? ` [\`${tags.join(' | ')}\`]` : '';
+          lines.push(`    - \`${item.id}\`${tagPart}: ${item.rule}`);
+        }
+      }
+    }
+  }
+
   if (Array.isArray(req.code_refs) && req.code_refs.length > 0) {
     lines.push(`- **Code Refs**: ${req.code_refs.map((r) => `\`${r}\``).join(', ')}`);
+  }
+
+  if (projectRoot && fuguePath && req.policy_ref) {
+    const slicedSection = resolvePolicyRefSectionSlice(req.policy_ref, projectRoot, fuguePath);
+    if (slicedSection) {
+      lines.push(`- **Referenced Policy Section (\`${req.policy_ref}\`)**:`);
+      for (const sLine of slicedSection.split('\n')) {
+        lines.push(sLine.length > 0 ? `  > ${sLine}` : '  >');
+      }
+    }
   }
 
   return lines;
@@ -304,11 +508,12 @@ export function compileHarness(
   }
 
   const allSpecs = loadSpecs(fuguePath).sort((a, b) => compareLex(a.id, b.id));
-  const policies = collectPolicyFiles(fuguePath);
   const rulePatches = loadRulePatches(fuguePath).sort((a, b) => compareLex(a.id, b.id));
+  const allUnknowns = loadUnknowns(fuguePath).sort((a, b) => compareLex(a.id, b.id));
 
   let targetSpecs: ReqSpec[];
   const missingReqIds: string[] = [];
+  let filterAreas: Set<string> | undefined;
 
   if (task) {
     const specMap = new Map(allSpecs.map((s) => [s.id, s]));
@@ -321,9 +526,11 @@ export function compileHarness(
           ? task.spec_refs
           : [];
     const sortedTaskReqIds = [...rawTaskReqs].sort(compareLex);
+    filterAreas = new Set<string>();
     for (const reqId of sortedTaskReqIds) {
       if (seen.has(reqId)) continue;
       seen.add(reqId);
+      filterAreas.add(extractReqArea(reqId));
       const found = specMap.get(reqId);
       if (found) {
         targetSpecs.push(found);
@@ -334,6 +541,19 @@ export function compileHarness(
   } else {
     targetSpecs = allSpecs.filter((s) => s.status !== 'DEPRECATED');
   }
+
+  const policies = collectPolicyFiles(fuguePath, filterAreas);
+
+  const targetReqIdSet = new Set<string>([
+    ...targetSpecs.map((s) => s.id),
+    ...missingReqIds,
+  ]);
+  const blockingUnknowns = allUnknowns.filter(
+    (u) =>
+      u.status !== 'resolved' &&
+      Array.isArray(u.blocking_reqs) &&
+      u.blocking_reqs.some((rid) => targetReqIdSet.has(rid)),
+  );
 
   const pendingAssets = (kickoff?.missing_client_assets ?? []).filter(
     (a) => a.status === 'REQUESTED',
@@ -408,9 +628,30 @@ export function compileHarness(
     lines.push('');
   } else {
     for (const req of targetSpecs) {
-      lines.push(...renderReqBlock(req));
+      lines.push(...renderReqBlock(req, projectRoot, fuguePath));
       lines.push('');
     }
+  }
+
+  // Conditional Warning Section: Blocking Residual Unknowns
+  if (blockingUnknowns.length > 0) {
+    lines.push(`## ${sec++}. Blocking Residual Unknowns — Do Not Assume Without Evidence`);
+    lines.push('');
+    lines.push(
+      '> **FAIL-CLOSED GUARDRAIL**: Do NOT invent business logic or external contracts for the following unresolved unknowns without observed evidence.',
+    );
+    lines.push('');
+    for (const unk of blockingUnknowns) {
+      const matchedReqs = unk.blocking_reqs.filter((rid) => targetReqIdSet.has(rid));
+      const reqList =
+        matchedReqs.length > 0
+          ? matchedReqs.map((r) => `\`${r}\``).join(', ')
+          : unk.blocking_reqs.map((r) => `\`${r}\``).join(', ');
+      lines.push(
+        `- **\`${unk.id}\`** [\`${unk.severity}\` | \`${unk.status}\` | Domain: \`${unk.domain}\`] (Blocks: ${reqList}): ${unk.question}`,
+      );
+    }
+    lines.push('');
   }
 
   // Self-Evolved Permanent Rule Patches
@@ -469,6 +710,7 @@ export function compileHarness(
       reqs_count: targetSpecs.length,
       rule_patches_count: rulePatches.length,
       missing_assets_pending: pendingAssets.length,
+      blocking_unknowns_count: blockingUnknowns.length,
     },
   };
 }

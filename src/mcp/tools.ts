@@ -23,10 +23,17 @@ import {
   saveTask,
   nextTaskId,
   loadRulePatchesWithDiagnostics,
+  loadUnknowns,
   saveStagingSpec,
   saveStagingMeta,
   evaluateCodeRefs,
+  evaluateReqV31Warnings,
+  rebuildMatrixFromSpecs,
   type ReqSpec,
+  type AiContext,
+  type ReqDepthLevel,
+  type ReqClauseL4,
+  type ReqVerificationPolicy,
   type TaskData,
   type StagingMeta,
   type TechFeasibility,
@@ -40,13 +47,16 @@ import {
   resolveHarnessOutputPath,
 } from '../core/harness.js';
 import { countByStatus } from '../core/requirements.js';
-import { getMatrixCoverage } from '../core/matrix.js';
+import { getMatrixCoverage, checkMatrixDrift } from '../core/matrix.js';
+import { importReaBundleToFugue, type ReaBundleInput } from '../core/rea-importer.js';
+import { importTreeToFugue, type S3RequirementTreeInput } from '../core/tree-importer.js';
 import { buildDeliverables } from '../core/deliverables.js';
 import { diagnoseSize, countLoc } from '../core/sizing.js';
 import { loadAgentDefs, saveAgentDef, type AgentDefinition } from '../agents/runner.js';
 import { minimatch } from '../utils/glob.js';
 import { parseGitLog, syncSpecs, type SyncResult } from '../commands/sync.js';
 import { getChangedFiles, reverseMap } from '../commands/verify.js';
+import { analyzeImpact } from '../commands/impact.js';
 
 // =============================================
 // Types
@@ -181,6 +191,11 @@ export function getToolList(): ToolDef[] {
                 source_section: { type: 'string' },
                 code_refs: { type: 'array', items: { type: 'string' } },
                 test_refs: { type: 'array', items: { type: 'string' } },
+                parent_req: { type: 'string', description: 'Optional parent L1/L2 REQ ID or RFP ID (e.g. SFR-012)' },
+                depth_level: { type: 'number', description: 'Optional depth level (1..5)' },
+                clauses: { type: 'array', items: { type: 'object' }, description: 'Optional v3.1 structured L4 -> L5 clauses' },
+                verification_policy: { type: 'object', description: 'Optional v3.1 REA verification policy' },
+                policy_ref: { type: 'string', description: 'Optional policy doc path or path#Heading slice ref' },
               },
               required: ['id', 'title', 'priority', 'description'],
             },
@@ -415,12 +430,13 @@ export function getToolList(): ToolDef[] {
     },
     {
       name: 'fugue_sync',
-      description: 'Sync git commits to REQ traceability matrix. Parses REQ-IDs from commit messages and auto-maps code_refs/test_refs.',
+      description: 'Sync git commits to REQ traceability matrix and deterministically compile .fugue/matrix/MATRIX.md.',
       inputSchema: {
         type: 'object',
         properties: {
           since: { type: 'string', description: 'Git commit hash to sync from (default: all commits)' },
           dryRun: { type: 'boolean', description: 'Preview changes without saving' },
+          checkMatrix: { type: 'boolean', description: 'Check MATRIX.md sha256 drift without modifying files' },
           path: { type: 'string', description: 'Project path (default: cwd)' },
         },
       },
@@ -432,6 +448,47 @@ export function getToolList(): ToolDef[] {
         type: 'object',
         properties: {
           since: { type: 'string', description: 'Check changes since this commit' },
+          path: { type: 'string', description: 'Project path (default: cwd)' },
+        },
+      },
+    },
+    {
+      name: 'fugue_impact',
+      description: 'Reverse backlink graph explorer (OKF --links-to): find all REQs, Tasks, and Unknowns referencing a file, file#symbol, screen ID (SCR-*), policy path, or parent REQ-ID.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          target: { type: 'string', description: 'Target file, file#symbol, screen ID, policy path, or parent REQ-ID' },
+          path: { type: 'string', description: 'Project path (default: cwd)' },
+        },
+        required: ['target'],
+      },
+    },
+    {
+      name: 'fugue_import_rea',
+      description: 'Deterministically import an REA obligation/evidence bundle into Fugue REQs (L4/L5 clauses, file#symbol code_refs), Unknowns (UNK-NNN), and optional kickoff missing_client_assets.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          bundlePath: { type: 'string', description: 'Path to REA bundle JSON/YAML file' },
+          bundle: { type: 'object', description: 'Inline REA bundle object (alternative to bundlePath)' },
+          areaPrefix: { type: 'string', description: 'Optional domain area prefix (e.g. PAY, SCOP)' },
+          apply: { type: 'boolean', description: 'Write directly to .fugue/specs/ and rebuild MATRIX.md (default: false -> .fugue/staging/)' },
+          syncKickoff: { type: 'boolean', description: 'Synchronize unresolved unknowns into .fugue/kickoff.yaml missing_client_assets' },
+          path: { type: 'string', description: 'Project path (default: cwd)' },
+        },
+      },
+    },
+    {
+      name: 'fugue_import_tree',
+      description: 'Deterministically import an S3 L1~L5 requirement tree (JSON/YAML or inline object) into atomic REQ-*.yaml specs and compile MATRIX.md.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          treePath: { type: 'string', description: 'Path to S3 requirement tree JSON/YAML file' },
+          tree: { type: 'object', description: 'Inline S3 requirement tree object (alternative to treePath)' },
+          areaPrefix: { type: 'string', description: 'Optional domain area prefix override' },
+          apply: { type: 'boolean', description: 'Write directly to .fugue/specs/ and rebuild MATRIX.md (default: false -> .fugue/staging/)' },
           path: { type: 'string', description: 'Project path (default: cwd)' },
         },
       },
@@ -466,6 +523,9 @@ export async function handleRequest(name: string, args: Record<string, unknown>)
       case 'fugue_snapshot_save': return handleSnapshotSave(args);
       case 'fugue_sync': return handleSync(args);
       case 'fugue_verify': return handleVerify(args);
+      case 'fugue_impact': return handleImpact(args);
+      case 'fugue_import_rea': return handleImportRea(args);
+      case 'fugue_import_tree': return handleImportTree(args);
       default:
         return errorResult(`Unknown tool: ${name}`);
     }
@@ -581,13 +641,27 @@ function handleSaveReqs(args: Record<string, unknown>): ToolResult {
       ...(Array.isArray(raw.code_refs) ? { code_refs: raw.code_refs } : {}),
       ...(Array.isArray(raw.test_refs) ? { test_refs: raw.test_refs } : {}),
       ...(raw.source_section ? { source: { ...(ext?.source ?? {}), section: raw.source_section } } : {}),
+      ...(raw.parent_req !== undefined ? { parent_req: raw.parent_req as string | null } : {}),
+      ...(raw.depth_level !== undefined ? { depth_level: raw.depth_level as ReqDepthLevel } : {}),
+      ...(raw.clauses !== undefined ? { clauses: raw.clauses as ReqClauseL4[] } : {}),
+      ...(raw.verification_policy !== undefined
+        ? { verification_policy: raw.verification_policy as ReqVerificationPolicy | null }
+        : {}),
+      ...(raw.policy_ref !== undefined ? { policy_ref: raw.policy_ref as string | null } : {}),
+      ...(raw.ai_context !== undefined ? { ai_context: raw.ai_context as AiContext | null } : {}),
     };
 
     saveSpec(fugueDir, req, 'mcp-save-reqs', undefined, { resetRefs });
     savedIds.push(req.id);
   }
 
-  return textResult({ saved: savedIds.length, ids: savedIds });
+  const rebuilt = rebuildMatrixFromSpecs(fugueDir);
+
+  return textResult({
+    saved: savedIds.length,
+    ids: savedIds,
+    matrixPath: rebuilt.outPath,
+  });
 }
 
 function handleGetSpecs(args: Record<string, unknown>): ToolResult {
@@ -661,6 +735,7 @@ function handleAudit(args: Record<string, unknown>): ToolResult {
   }
 
   const matrix = loadMatrix(fugueDir);
+  const unknowns = loadUnknowns(fugueDir);
   const entries = matrix?.entries ?? {};
   const root = path.dirname(fugueDir);
   const fileCache = new Map<string, string | null>();
@@ -680,10 +755,28 @@ function handleAudit(args: Record<string, unknown>): ToolResult {
     const testRefs = entry.test_refs ?? req.test_refs ?? [];
 
     const codeEval = evaluateCodeRefs(root, codeRefs, fileCache);
-    const hasTest = testRefs.length > 0;
+    const hasClauseTest =
+      Array.isArray(req.clauses) &&
+      req.clauses.some(
+        (c) =>
+          Array.isArray(c.items) &&
+          c.items.some((it) => typeof it.test_ref === 'string' && it.test_ref.trim().length > 0),
+      );
+    const hasTest = testRefs.length > 0 || hasClauseTest;
+    const v31Warnings = evaluateReqV31Warnings(req, unknowns);
 
     if (!codeEval.hasCode) {
-      if (['CONFIRMED', 'DRAFT'].includes(req.status)) {
+      if (v31Warnings.length > 0) {
+        const baseDetail = ['CONFIRMED', 'DRAFT'].includes(req.status)
+          ? 'not implemented'
+          : 'no code mapped';
+        results.warn.push({
+          id: req.id,
+          title: req.title,
+          status: req.status,
+          detail: `${baseDetail}; ${v31Warnings.join('; ')}`,
+        });
+      } else if (['CONFIRMED', 'DRAFT'].includes(req.status)) {
         results.todo.push({ id: req.id, title: req.title, status: req.status, detail: 'not implemented' });
       } else {
         results.warn.push({ id: req.id, title: req.title, status: req.status, detail: 'no code mapped' });
@@ -691,7 +784,16 @@ function handleAudit(args: Record<string, unknown>): ToolResult {
     } else if (!codeEval.valid) {
       results.stale.push({ id: req.id, title: req.title, status: req.status, detail: codeEval.detail });
     } else if (!hasTest) {
-      results.warn.push({ id: req.id, title: req.title, status: req.status, detail: 'no tests' });
+      const detail =
+        v31Warnings.length > 0 ? `no tests; ${v31Warnings.join('; ')}` : 'no tests';
+      results.warn.push({ id: req.id, title: req.title, status: req.status, detail });
+    } else if (v31Warnings.length > 0) {
+      results.warn.push({
+        id: req.id,
+        title: req.title,
+        status: req.status,
+        detail: v31Warnings.join('; '),
+      });
     } else {
       results.pass.push({ id: req.id, title: req.title, status: req.status, detail: 'ok' });
     }
@@ -1205,7 +1307,9 @@ function handleSnapshotScan(args: Record<string, unknown>): ToolResult {
   const includes = config.scan?.include ?? ['**/*.py', '**/*.ts', '**/*.js'];
   const excludes = config.scan?.exclude ?? [];
 
-  const MAX_FILE_SIZE = 50_000;
+  const configuredMax = (config.scan as { max_file_size?: number } | undefined)?.max_file_size;
+  const MAX_FILE_SIZE =
+    typeof configuredMax === 'number' && configuredMax > 0 ? configuredMax : 200_000;
   const PREVIEW_LINES = 30;
 
   const files: Array<{ path: string; preview: string; lines: number }> = [];
@@ -1341,21 +1445,53 @@ function handleSnapshotSave(args: Record<string, unknown>): ToolResult {
 
 function handleSync(args: Record<string, unknown>): ToolResult {
   const fugueDir = resolveFugueDir(args.path as string | undefined);
+  if (args.checkMatrix === true) {
+    const drift = checkMatrixDrift(fugueDir);
+    return textResult({
+      status: drift.code,
+      code: drift.code,
+      inSync: drift.inSync,
+      expectedHash: drift.expectedHash,
+      existingHash: drift.existingHash,
+      targetPath: drift.targetPath,
+      reason: drift.reason ?? null,
+      stats: drift.compiled.stats,
+    });
+  }
+
   const config = loadConfig(fugueDir);
   const specs = loadSpecs(fugueDir);
   const since = args.since as string | undefined;
   const dryRun = (args.dryRun as boolean) ?? false;
 
   if (specs.length === 0) {
+    if (!dryRun) {
+      rebuildMatrixFromSpecs(fugueDir);
+    }
     return textResult({ error: 'No REQ specs found. Run fugue plan decompose first.' });
   }
 
   const commits = parseGitLog(since);
   if (commits.length === 0) {
-    return textResult({ commits: 0, message: 'No commits with REQ-IDs found.' });
+    let matrixPath: string | null = null;
+    if (!dryRun) {
+      const rebuilt = rebuildMatrixFromSpecs(fugueDir);
+      matrixPath = rebuilt.outPath;
+    }
+    return textResult({
+      commits: 0,
+      matrixSynced: !dryRun,
+      matrixPath,
+      message: 'No commits with REQ-IDs found.',
+    });
   }
 
   const result: SyncResult = syncSpecs(fugueDir, specs, commits, config, dryRun);
+  let matrixPath: string | null = null;
+  if (!dryRun) {
+    const rebuilt = rebuildMatrixFromSpecs(fugueDir);
+    matrixPath = rebuilt.outPath;
+  }
 
   return textResult({
     dryRun,
@@ -1365,6 +1501,7 @@ function handleSync(args: Record<string, unknown>): ToolResult {
     testRefsAdded: result.testRefsAdded,
     staleMarked: result.staleMarked,
     promotions: result.promotions,
+    matrixPath,
   });
 }
 
@@ -1395,4 +1532,63 @@ function handleVerify(args: Record<string, unknown>): ToolResult {
       testCount: r.testRefs.length,
     })),
   });
+}
+
+function handleImpact(args: Record<string, unknown>): ToolResult {
+  const target = args.target as string | undefined;
+  if (!target || typeof target !== 'string' || !target.trim()) {
+    return errorResult('target is required (e.g. "v61-views.js#renderScope" or "SCR-PKG-01")');
+  }
+  const fugueDir = resolveFugueDir(args.path as string | undefined);
+  const result = analyzeImpact(fugueDir, target);
+  return textResult(result);
+}
+
+function handleImportRea(args: Record<string, unknown>): ToolResult {
+  const fugueDir = resolveFugueDir(args.path as string | undefined);
+  const projectRoot = path.dirname(fugueDir);
+  const bundlePath = (args.bundlePath ?? args.fromRea) as string | undefined;
+  const inlineBundle = parseJsonOrObject<ReaBundleInput>(args.bundle, 'bundle');
+
+  if (!bundlePath && !inlineBundle) {
+    return errorResult('Provide either bundlePath (file path) or bundle (JSON object)');
+  }
+
+  const source: string | ReaBundleInput = bundlePath
+    ? path.isAbsolute(bundlePath)
+      ? bundlePath
+      : path.resolve(projectRoot, bundlePath)
+    : inlineBundle!;
+
+  const result = importReaBundleToFugue(fugueDir, source, {
+    areaPrefix: (args.areaPrefix ?? args.area) as string | undefined,
+    apply: args.apply === true,
+    syncKickoff: args.syncKickoff === true,
+  });
+
+  return textResult(result);
+}
+
+function handleImportTree(args: Record<string, unknown>): ToolResult {
+  const fugueDir = resolveFugueDir(args.path as string | undefined);
+  const projectRoot = path.dirname(fugueDir);
+  const treePath = (args.treePath ?? args.treeFile) as string | undefined;
+  const inlineTree = parseJsonOrObject<S3RequirementTreeInput>(args.tree, 'tree');
+
+  if (!treePath && !inlineTree) {
+    return errorResult('Provide either treePath (file path) or tree (JSON object)');
+  }
+
+  const source: string | S3RequirementTreeInput = treePath
+    ? path.isAbsolute(treePath)
+      ? treePath
+      : path.resolve(projectRoot, treePath)
+    : inlineTree!;
+
+  const result = importTreeToFugue(fugueDir, source, {
+    areaPrefix: (args.areaPrefix ?? args.area) as string | undefined,
+    apply: args.apply === true,
+  });
+
+  return textResult(result);
 }
