@@ -128,30 +128,42 @@ function renderTaskSection(
   task: TaskData,
   missingReqIds: string[],
 ): string[] {
+  const taskReqIds =
+    Array.isArray(task.req_ids) && task.req_ids.length > 0
+      ? task.req_ids
+      : Array.isArray(task.spec_refs)
+        ? task.spec_refs
+        : [];
+  const assignees = Array.isArray(task.assignees) ? task.assignees : [];
+  const dependsOnTasks = Array.isArray(task.depends_on_tasks) ? task.depends_on_tasks : [];
+
   const lines: string[] = [];
   lines.push(`## ${sectionNum}. Active Task Scope & Cross-Approval Gate (${task.id})`);
   lines.push('');
   lines.push(`- **Task ID**: \`${task.id}\``);
+  if (task.pms_req_id) {
+    lines.push(`- **PMS Request ID**: \`${task.pms_req_id}\``);
+  }
   lines.push(`- **Title**: ${task.title}`);
   lines.push(`- **Status**: \`${task.status}\``);
   lines.push(`- **Origin Zone**: \`${task.origin_zone ?? 'DIRECT_INTAKE'}\``);
   if (task.requester) {
     lines.push(`- **Requester**: ${task.requester}`);
   }
-  if (task.assignees && task.assignees.length > 0) {
-    lines.push(`- **Assignees**: ${task.assignees.join(', ')}`);
+  if (assignees.length > 0) {
+    lines.push(`- **Assignees**: ${assignees.join(', ')}`);
   }
   lines.push(
-    `- **Target REQs**: ${task.req_ids.length > 0 ? task.req_ids.map((id) => `\`${id}\``).join(', ') : '_(none)_'}`,
+    `- **Target REQs**: ${taskReqIds.length > 0 ? taskReqIds.map((id) => `\`${id}\``).join(', ') : '_(none)_'}`,
   );
   if (missingReqIds.length > 0) {
     lines.push(
       `- **Unresolved REQ References**: ${missingReqIds.map((id) => `\`${id}\``).join(', ')}`,
     );
   }
-  if (task.depends_on_tasks && task.depends_on_tasks.length > 0) {
+  if (dependsOnTasks.length > 0) {
     lines.push(
-      `- **Depends On Tasks**: ${task.depends_on_tasks.map((id) => `\`${id}\``).join(', ')}`,
+      `- **Depends On Tasks**: ${dependsOnTasks.map((id) => `\`${id}\``).join(', ')}`,
     );
   }
 
@@ -178,6 +190,19 @@ function renderTaskSection(
   }
 
   if (task.impl_outline) {
+    const targetCodeRefs = Array.isArray(task.impl_outline.target_code_refs)
+      ? task.impl_outline.target_code_refs
+      : [];
+    const schemaChanges = Array.isArray(task.impl_outline.schema_changes)
+      ? task.impl_outline.schema_changes
+      : [];
+    const protectedReqsImpacted = Array.isArray(task.impl_outline.protected_reqs_impacted)
+      ? task.impl_outline.protected_reqs_impacted
+      : [];
+    const lockedUiActions = Array.isArray(task.impl_outline.locked_ui_actions)
+      ? task.impl_outline.locked_ui_actions
+      : [];
+
     lines.push('');
     lines.push('### Approved Implementation Outline (Strict Scope Boundary)');
     if (task.impl_outline.summary) {
@@ -185,30 +210,31 @@ function renderTaskSection(
     }
     lines.push(
       `- **Allowed Target Code Refs**: ${
-        task.impl_outline.target_code_refs.length > 0
-          ? task.impl_outline.target_code_refs.map((r) => `\`${r}\``).join(', ')
+        targetCodeRefs.length > 0
+          ? targetCodeRefs.map((r) => `\`${r}\``).join(', ')
           : '_(none specified)_'
       }`,
     );
     lines.push(
       `- **Approved Schema Changes**: ${
-        task.impl_outline.schema_changes.length > 0
-          ? task.impl_outline.schema_changes.join('; ')
+        schemaChanges.length > 0
+          ? schemaChanges.join('; ')
           : '_(none — schema mutation forbidden)_'
       }`,
     );
     lines.push(
       `- **Protected REQs Impacted (Zero Regression Required)**: ${
-        task.impl_outline.protected_reqs_impacted.length > 0
-          ? task.impl_outline.protected_reqs_impacted.map((r) => `\`${r}\``).join(', ')
+        protectedReqsImpacted.length > 0
+          ? protectedReqsImpacted.map((r) => `\`${r}\``).join(', ')
           : '_(none)_'
       }`,
     );
-    if (task.impl_outline.locked_ui_actions.length > 0) {
+    if (lockedUiActions.length > 0) {
       lines.push('- **Locked UI Actions (Unapproved Mutation Forbidden)**:');
-      for (const ui of task.impl_outline.locked_ui_actions) {
+      for (const ui of lockedUiActions) {
         const nameLabel = ui.screen_name ? ` (${ui.screen_name})` : '';
-        lines.push(`  - \`${ui.screen_id}\`${nameLabel}: ${ui.actions.join(', ')}`);
+        const uiActions = Array.isArray(ui.actions) ? ui.actions : [];
+        lines.push(`  - \`${ui.screen_id}\`${nameLabel}: ${uiActions.join(', ')}`);
       }
     }
   }
@@ -288,7 +314,13 @@ export function compileHarness(
     const specMap = new Map(allSpecs.map((s) => [s.id, s]));
     const seen = new Set<string>();
     targetSpecs = [];
-    const sortedTaskReqIds = [...task.req_ids].sort(compareLex);
+    const rawTaskReqs =
+      Array.isArray(task.req_ids) && task.req_ids.length > 0
+        ? task.req_ids
+        : Array.isArray(task.spec_refs)
+          ? task.spec_refs
+          : [];
+    const sortedTaskReqIds = [...rawTaskReqs].sort(compareLex);
     for (const reqId of sortedTaskReqIds) {
       if (seen.has(reqId)) continue;
       seen.add(reqId);

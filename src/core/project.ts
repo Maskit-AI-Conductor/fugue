@@ -483,6 +483,10 @@ export function saveSpec(
     }
   }
 
+  if (merged.description === undefined) {
+    merged.description = existing?.description ?? '';
+  }
+
   if (existing && !resetRefs) {
     // 1. Preserve original creation timestamp
     if (typeof existing.created === 'string' && existing.created.trim().length > 0) {
@@ -794,6 +798,7 @@ export interface TaskEscalation {
 
 export interface TaskData {
   id: string;
+  pms_req_id?: string;
   title: string;
   requester?: string;
   assignees: string[];
@@ -802,21 +807,53 @@ export interface TaskData {
   updated_at?: string;
   plan_file?: string;
   req_ids: string[];
+  spec_refs?: string[];
   escalations: TaskEscalation[];
   validation?: {
     pass: boolean;
     issue_count: number;
     validated_at: string;
-  };
+  } | null;
   // v3 optional blocks
   origin_zone?: OriginZone;
   depends_on_tasks?: string[];
-  tech_feasibility?: TechFeasibility;
-  impl_outline?: ImplOutline;
-  human_signatures?: TaskHumanSignatures;
-  matori_handoff?: MatoriHandoff;
-  verification_report?: VerificationReport;
+  tech_feasibility?: TechFeasibility | null;
+  impl_outline?: ImplOutline | null;
+  human_signatures?: TaskHumanSignatures | null;
+  matori_handoff?: MatoriHandoff | null;
+  verification_report?: VerificationReport | null;
   [key: string]: unknown;
+}
+
+/**
+ * Bidirectionally normalize TaskData v2/v3 fields (spec_refs <-> req_ids, optional legacy arrays).
+ */
+export function normalizeTaskData(raw: Record<string, unknown>): TaskData {
+  const rawReqIds = Array.isArray(raw.req_ids)
+    ? (raw.req_ids as unknown[]).map(String)
+    : undefined;
+  const rawSpecRefs = Array.isArray(raw.spec_refs)
+    ? (raw.spec_refs as unknown[]).map(String)
+    : undefined;
+
+  const normalizedReqs =
+    rawReqIds && rawReqIds.length > 0
+      ? rawReqIds
+      : rawSpecRefs && rawSpecRefs.length > 0
+        ? rawSpecRefs
+        : rawReqIds ?? rawSpecRefs ?? [];
+
+  const normalizedSpecRefs =
+    rawSpecRefs && rawSpecRefs.length > 0 ? rawSpecRefs : [...normalizedReqs];
+
+  return {
+    ...(raw as unknown as TaskData),
+    assignees: Array.isArray(raw.assignees) ? (raw.assignees as unknown[]).map(String) : [],
+    created_at: typeof raw.created_at === 'string' ? raw.created_at : '',
+    req_ids: normalizedReqs,
+    spec_refs: normalizedSpecRefs,
+    escalations: Array.isArray(raw.escalations) ? (raw.escalations as TaskEscalation[]) : [],
+  };
 }
 
 /**
@@ -846,11 +883,13 @@ export function nextTaskId(fuguePath: string): string {
 /**
  * Validate and atomically save a task to .fugue/tasks/TASK-NNN.yaml.
  */
-export function saveTask(fuguePath: string, task: TaskData): void {
+export function saveTask(fuguePath: string, task: TaskData | Record<string, unknown>): void {
   assertTaskDataV3(task);
+  const normalized = normalizeTaskData(task as Record<string, unknown>);
   const tasksDir = getTasksDir(fuguePath);
   fs.mkdirSync(tasksDir, { recursive: true });
-  saveYaml(path.join(tasksDir, `${task.id}.yaml`), task);
+  saveYaml(path.join(tasksDir, `${normalized.id}.yaml`), normalized);
+  Object.assign(task, normalized);
 }
 
 /**
@@ -859,9 +898,9 @@ export function saveTask(fuguePath: string, task: TaskData): void {
 export function loadTask(fuguePath: string, taskId: string): TaskData | null {
   const filePath = path.join(getTasksDir(fuguePath), `${taskId}.yaml`);
   try {
-    const task = loadYaml<TaskData>(filePath);
-    if (!isValidLoadedRecord(task, true)) return null;
-    return task;
+    const raw = loadYaml<Record<string, unknown>>(filePath);
+    if (!isValidLoadedRecord(raw, true)) return null;
+    return normalizeTaskData(raw);
   } catch {
     return null;
   }
@@ -889,8 +928,8 @@ export function loadTasksWithDiagnostics(fuguePath: string): {
   for (const file of files) {
     const fullPath = path.join(tasksDir, file);
     try {
-      const task = loadYaml<TaskData>(fullPath);
-      if (!isValidLoadedRecord(task, true)) {
+      const raw = loadYaml<Record<string, unknown>>(fullPath);
+      if (!isValidLoadedRecord(raw, true)) {
         corrupted_tasks.push({
           file,
           path: fullPath,
@@ -898,7 +937,7 @@ export function loadTasksWithDiagnostics(fuguePath: string): {
         });
         continue;
       }
-      tasks.push(task);
+      tasks.push(normalizeTaskData(raw));
     } catch (err: unknown) {
       corrupted_tasks.push({
         file,

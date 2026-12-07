@@ -183,28 +183,30 @@ export interface TaskEscalationV3 {
 
 export interface TaskDataV3 {
   id: string;
+  pms_req_id?: string;
   title: string;
   requester?: string;
-  assignees: string[];
+  assignees?: string[];
   status: TaskStatusV3;
-  created_at: string;
+  created_at?: string;
   updated_at?: string;
   plan_file?: string;
-  req_ids: string[];
-  escalations: TaskEscalationV3[];
+  req_ids?: string[];
+  spec_refs?: string[];
+  escalations?: TaskEscalationV3[];
   validation?: {
     pass: boolean;
     issue_count: number;
     validated_at: string;
-  };
+  } | null;
   // v3 extensions (100% optional for backward compatibility)
   origin_zone?: OriginZone;
   depends_on_tasks?: string[];
-  tech_feasibility?: TechFeasibility;
-  impl_outline?: ImplOutline;
-  human_signatures?: TaskHumanSignatures;
-  matori_handoff?: MatoriHandoff;
-  verification_report?: VerificationReport;
+  tech_feasibility?: TechFeasibility | null;
+  impl_outline?: ImplOutline | null;
+  human_signatures?: TaskHumanSignatures | null;
+  matori_handoff?: MatoriHandoff | null;
+  verification_report?: VerificationReport | null;
   [key: string]: unknown;
 }
 
@@ -438,6 +440,9 @@ export function validateTaskDataV3(
   if (!isNonEmptyString(data.id)) {
     errors.push('id must be a non-empty string');
   }
+  if (data.pms_req_id !== undefined && data.pms_req_id !== null && typeof data.pms_req_id !== 'string') {
+    errors.push('pms_req_id must be a string when provided');
+  }
   if (!isNonEmptyString(data.title)) {
     errors.push('title must be a non-empty string');
   }
@@ -447,20 +452,23 @@ export function validateTaskDataV3(
   ) {
     errors.push(`status must be one of ${TASK_STATUSES_V3.join(', ')}`);
   }
-  if (!isStringArray(data.assignees)) {
-    errors.push('assignees must be a string array');
+  if (data.assignees !== undefined && !isStringArray(data.assignees)) {
+    errors.push('assignees must be a string array when provided');
   }
-  if (!isNonEmptyString(data.created_at)) {
-    errors.push('created_at must be a non-empty string');
+  if (data.created_at !== undefined && typeof data.created_at !== 'string') {
+    errors.push('created_at must be a string when provided');
   }
-  if (!isStringArray(data.req_ids)) {
-    errors.push('req_ids must be a string array');
+  if (data.req_ids !== undefined && !isStringArray(data.req_ids)) {
+    errors.push('req_ids must be a string array when provided');
   }
-  if (!Array.isArray(data.escalations)) {
-    errors.push('escalations must be an array');
+  if (data.spec_refs !== undefined && !isStringArray(data.spec_refs)) {
+    errors.push('spec_refs must be a string array when provided');
+  }
+  if (data.escalations !== undefined && !Array.isArray(data.escalations)) {
+    errors.push('escalations must be an array when provided');
   }
 
-  if (data.origin_zone !== undefined) {
+  if (data.origin_zone !== undefined && data.origin_zone !== null) {
     if (
       typeof data.origin_zone !== 'string' ||
       !(ORIGIN_ZONES as readonly string[]).includes(data.origin_zone)
@@ -473,7 +481,7 @@ export function validateTaskDataV3(
     errors.push('depends_on_tasks must be a string array when provided');
   }
 
-  if (data.tech_feasibility !== undefined) {
+  if (data.tech_feasibility !== undefined && data.tech_feasibility !== null) {
     if (!isPlainObject(data.tech_feasibility)) {
       errors.push('tech_feasibility must be an object');
     } else {
@@ -510,42 +518,44 @@ export function validateTaskDataV3(
     }
   }
 
-  if (data.impl_outline !== undefined) {
+  if (data.impl_outline !== undefined && data.impl_outline !== null) {
     if (!isPlainObject(data.impl_outline)) {
       errors.push('impl_outline must be an object');
     } else {
       if (!isNonEmptyString(data.impl_outline.generated_by)) {
         errors.push('impl_outline.generated_by must be a non-empty string');
       }
-      if (!isStringArray(data.impl_outline.target_code_refs)) {
+      if (data.impl_outline.target_code_refs !== undefined && !isStringArray(data.impl_outline.target_code_refs)) {
         errors.push('impl_outline.target_code_refs must be a string array');
       }
-      if (!isStringArray(data.impl_outline.schema_changes)) {
+      if (data.impl_outline.schema_changes !== undefined && !isStringArray(data.impl_outline.schema_changes)) {
         errors.push('impl_outline.schema_changes must be a string array');
       }
-      if (!isStringArray(data.impl_outline.protected_reqs_impacted)) {
+      if (data.impl_outline.protected_reqs_impacted !== undefined && !isStringArray(data.impl_outline.protected_reqs_impacted)) {
         errors.push('impl_outline.protected_reqs_impacted must be a string array');
       }
-      if (!Array.isArray(data.impl_outline.locked_ui_actions)) {
-        errors.push('impl_outline.locked_ui_actions must be an array');
-      } else {
-        data.impl_outline.locked_ui_actions.forEach((act, idx) => {
-          if (!isPlainObject(act)) {
-            errors.push(`impl_outline.locked_ui_actions[${idx}] must be an object`);
-            return;
-          }
-          if (!isNonEmptyString(act.screen_id)) {
-            errors.push(`impl_outline.locked_ui_actions[${idx}].screen_id must be a non-empty string`);
-          }
-          if (!isStringArray(act.actions)) {
-            errors.push(`impl_outline.locked_ui_actions[${idx}].actions must be a string array`);
-          }
-        });
+      if (data.impl_outline.locked_ui_actions !== undefined) {
+        if (!Array.isArray(data.impl_outline.locked_ui_actions)) {
+          errors.push('impl_outline.locked_ui_actions must be an array');
+        } else {
+          data.impl_outline.locked_ui_actions.forEach((act, idx) => {
+            if (!isPlainObject(act)) {
+              errors.push(`impl_outline.locked_ui_actions[${idx}] must be an object`);
+              return;
+            }
+            if (!isNonEmptyString(act.screen_id)) {
+              errors.push(`impl_outline.locked_ui_actions[${idx}].screen_id must be a non-empty string`);
+            }
+            if (!isStringArray(act.actions)) {
+              errors.push(`impl_outline.locked_ui_actions[${idx}].actions must be a string array`);
+            }
+          });
+        }
       }
     }
   }
 
-  if (data.human_signatures !== undefined) {
+  if (data.human_signatures !== undefined && data.human_signatures !== null) {
     if (!isPlainObject(data.human_signatures)) {
       errors.push('human_signatures must be an object');
     } else {
@@ -567,7 +577,7 @@ export function validateTaskDataV3(
     }
   }
 
-  if (data.matori_handoff !== undefined) {
+  if (data.matori_handoff !== undefined && data.matori_handoff !== null) {
     if (!isPlainObject(data.matori_handoff)) {
       errors.push('matori_handoff must be an object');
     } else {
@@ -583,7 +593,7 @@ export function validateTaskDataV3(
     }
   }
 
-  if (data.verification_report !== undefined) {
+  if (data.verification_report !== undefined && data.verification_report !== null) {
     if (!isPlainObject(data.verification_report)) {
       errors.push('verification_report must be an object');
     } else {
@@ -715,14 +725,14 @@ export function validateReqSpec(
   if (!isNonEmptyString(data.priority)) {
     errors.push('priority must be a non-empty string');
   }
-  if (typeof data.description !== 'string') {
-    errors.push('description must be a string');
+  if (data.description !== undefined && typeof data.description !== 'string') {
+    errors.push('description must be a string when provided');
   }
   if (!isNonEmptyString(data.status)) {
     errors.push('status must be a non-empty string');
   }
-  if (!isNonEmptyString(data.created)) {
-    errors.push('created must be a non-empty string');
+  if (data.created !== undefined && typeof data.created !== 'string') {
+    errors.push('created must be a string when provided');
   }
   if (data.code_refs !== undefined && !isStringArray(data.code_refs)) {
     errors.push('code_refs must be a string array when provided');

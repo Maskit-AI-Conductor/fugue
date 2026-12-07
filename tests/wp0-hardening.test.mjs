@@ -32,6 +32,7 @@ import {
   validateRulePatchData,
 } from '../dist/core/project.js';
 import { saveYaml, loadYaml } from '../dist/utils/yaml.js';
+import { compileHarness } from '../dist/core/harness.js';
 import { handleRequest, getToolList } from '../dist/mcp/tools.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -639,6 +640,104 @@ test('TC-6: applyRulePatch + CLI compile-harness --task TASK-001 generates deter
     );
     assert.notEqual(checkDrift.status, 0, '--check must exit non-zero on 1-char manual mutation');
     assert.match(checkDrift.stdout + checkDrift.stderr, /HARNESS_DRIFT_DETECTED/);
+  } finally {
+    cleanupWorkspace(root);
+  }
+});
+
+test('TC-7: Bidirectional spec_refs <-> req_ids normalization & optional legacy task fields (WP-1 PMS workspace compatibility)', () => {
+  const { root, fugueDir } = makeTempWorkspace('fugue-tc7-');
+  try {
+    // Write WP-1 style REQ YAML (omitting description & created, using ai_context)
+    saveYaml(path.join(fugueDir, 'specs', 'REQ-KUMH-001.yaml'), {
+      id: 'REQ-KUMH-001',
+      title: '시즌 패키지 회차별 정산 원장 분리 및 부분환불 10원 절사',
+      priority: 'HIGH',
+      status: 'CONFIRMED',
+      protected: true,
+      confirmed_at: '2026-12-05T15:00:00.000Z',
+      ai_context: {
+        summary: '시즌 패키지 정산 배분 및 부분환불 계산 규칙',
+        key_rules: ['마지막 회차 자투리 단수 귀속'],
+        common_mistakes: ['Math.round 반올림 사용 금지'],
+      },
+      code_refs: ['src/server/settlement/refundCalculator.ts'],
+      test_refs: ['REQ-KUMH-001-TC-01'],
+      revision: 1,
+      history: [],
+    });
+
+    // Write WP-1 style TASK-014.yaml using spec_refs ONLY (omitting req_ids, assignees, created_at, escalations, and setting matori_handoff: null)
+    const rawV3Task = {
+      id: 'TASK-014',
+      pms_req_id: 'SR-2026-1201',
+      title: '금호아트홀 2027 상반기 시즌 패키지 좌석등급별 자동 할인·회차 배분 정산 구현',
+      status: 'CROSS_APPROVED',
+      origin_zone: 'DIRECT_INTAKE',
+      depends_on_tasks: [],
+      spec_refs: ['REQ-KUMH-001'],
+      impl_outline: {
+        generated_by: 'fugue-outline-synthesizer-v3',
+        summary: '회차별 정산 스냅샷 테이블 분리',
+        target_code_refs: ['src/server/settlement/refundCalculator.ts'],
+        schema_changes: ['package_round_allocations 테이블 신설'],
+        protected_reqs_impacted: [],
+        locked_ui_actions: [
+          {
+            screen_id: 'SCR-PKG-01',
+            screen_name: '시즌 패키지 선택 화면',
+            actions: ['20% 자동 할인 계산'],
+          },
+        ],
+      },
+      human_signatures: {
+        pm_intent_sign: null,
+        tech_outline_sign: null,
+        final_prod_sign: null,
+      },
+      matori_handoff: null,
+    };
+
+    const validation = validateTaskDataV3(rawV3Task);
+    assert.equal(validation.ok, true, `Expected valid v3 task, got: ${validation.errors.join('; ')}`);
+
+    saveYaml(path.join(fugueDir, 'tasks', 'TASK-014.yaml'), rawV3Task);
+
+    // 1) loadTasks & loadTask normalize req_ids, spec_refs, assignees, escalations, created_at
+    const loadedList = loadTasks(fugueDir);
+    assert.equal(loadedList.length, 1);
+    const loadedTask = loadTask(fugueDir, 'TASK-014');
+    assert.ok(loadedTask);
+    assert.deepEqual(loadedTask.req_ids, ['REQ-KUMH-001']);
+    assert.deepEqual(loadedTask.spec_refs, ['REQ-KUMH-001']);
+    assert.deepEqual(loadedTask.assignees, []);
+    assert.deepEqual(loadedTask.escalations, []);
+    assert.equal(loadedTask.created_at, '');
+
+    // 2) Programmatic compileHarness({ taskId: 'TASK-014' }) succeeds with 0 errors
+    const compiled = compileHarness(fugueDir, { taskId: 'TASK-014' });
+    assert.equal(compiled.stats.task_id, 'TASK-014');
+    assert.equal(compiled.stats.reqs_count, 1);
+    assert.ok(compiled.markdown.includes('REQ-KUMH-001'));
+    assert.ok(compiled.markdown.includes('SR-2026-1201'));
+
+    // 3) CLI `fugue task list` succeeds with 0 errors
+    const taskListRun = spawnSync(process.execPath, [FUGUE_CLI, 'task', 'list'], {
+      cwd: root,
+      encoding: 'utf-8',
+    });
+    assert.equal(taskListRun.status, 0, `task list failed: ${taskListRun.stderr}`);
+    assert.match(taskListRun.stdout, /TASK-014/);
+
+    // 4) CLI `fugue compile-harness --task TASK-014 --stdout` succeeds with 0 errors
+    const harnessStdoutRun = spawnSync(
+      process.execPath,
+      [FUGUE_CLI, 'compile-harness', '--task', 'TASK-014', '--stdout'],
+      { cwd: root, encoding: 'utf-8' },
+    );
+    assert.equal(harnessStdoutRun.status, 0, `compile-harness failed: ${harnessStdoutRun.stderr}`);
+    assert.match(harnessStdoutRun.stdout, /^<!-- fugue-harness-sha256: [0-9a-f]{64} -->/);
+    assert.ok(harnessStdoutRun.stdout.includes('REQ-KUMH-001'));
   } finally {
     cleanupWorkspace(root);
   }
