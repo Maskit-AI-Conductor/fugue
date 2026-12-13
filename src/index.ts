@@ -33,7 +33,7 @@ const program = new Command();
 program
   .name('fugue')
   .description('Fugue — Conductor-based AI PMO for your terminal')
-  .version('0.9.0');
+  .version('0.10.0');
 
 program.addCommand(initCommand);
 program.addCommand(modelCommand);

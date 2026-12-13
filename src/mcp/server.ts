@@ -15,7 +15,7 @@ import { handleRequest } from './tools.js';
 
 const server = new McpServer({
   name: 'fugue',
-  version: '0.9.0',
+  version: '0.10.0',
 });
 
 // Helper: call handleRequest and return SDK-compatible result
