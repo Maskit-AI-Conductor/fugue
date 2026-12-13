@@ -18,9 +18,11 @@ import {
   loadConfig,
   loadSpecs,
   saveSpec,
+  rebuildMatrixFromSpecs,
   type ReqSpec,
   type FugueConfig,
 } from '../core/project.js';
+import { checkMatrixDrift } from '../core/matrix.js';
 import { printSuccess, printError, printInfo, printWarning } from '../utils/display.js';
 
 // =============================================
@@ -192,32 +194,74 @@ function syncSpecs(
 // =============================================
 
 export const syncCommand = new Command('sync')
-  .description('Sync git commits to REQ traceability matrix (TRAC-001~008)')
+  .description('Sync git commits to REQ traceability matrix and compile MATRIX.md (TRAC-001~008)')
   .option('--since <commit>', 'Sync from this commit (default: last 100 commits)')
   .option('--dry-run', 'Show what would change without saving')
   .option('--auto-enrich', 'Automatically run enrich for promoted REQs')
-  .action(async (opts: { since?: string; dryRun?: boolean; autoEnrich?: boolean }) => {
-    try {
-      const fuguePath = requireFugueDir();
-      const config = loadConfig(fuguePath);
-      const specs = loadSpecs(fuguePath);
+  .option('--check-matrix', 'Check whether .fugue/matrix/MATRIX.md is in sync without overwriting')
+  .action(
+    async (opts: {
+      since?: string;
+      dryRun?: boolean;
+      autoEnrich?: boolean;
+      checkMatrix?: boolean;
+    }) => {
+      try {
+        const fuguePath = requireFugueDir();
 
-      if (specs.length === 0) {
-        printWarning('No REQ specs found. Run fugue plan decompose first.');
-        return;
-      }
+        if (opts.checkMatrix) {
+          const drift = checkMatrixDrift(fuguePath);
+          if (drift.inSync) {
+            printSuccess(
+              `MATRIX_IN_SYNC (${drift.targetPath}) [sha256:${drift.expectedHash.slice(0, 12)}]`,
+            );
+            process.exit(0);
+          } else {
+            printWarning(
+              `MATRIX_DRIFT_DETECTED (${drift.targetPath}): ${drift.reason ?? 'content mismatch'}`,
+            );
+            printInfo(`Expected sha256: ${drift.expectedHash}`);
+            if (drift.existingHash) {
+              printInfo(`Existing sha256: ${drift.existingHash}`);
+            }
+            process.exit(1);
+          }
+        }
 
-      printInfo('Parsing git log...');
-      const commits = parseGitLog(opts.since);
+        const config = loadConfig(fuguePath);
+        const specs = loadSpecs(fuguePath);
 
-      if (commits.length === 0) {
-        printInfo('No commits with REQ-IDs found.');
-        return;
-      }
+        if (specs.length === 0) {
+          if (!opts.dryRun) {
+            rebuildMatrixFromSpecs(fuguePath);
+          }
+          printWarning('No REQ specs found. Run fugue plan decompose first.');
+          return;
+        }
 
-      printInfo(`Found ${commits.length} commits with REQ-IDs`);
+        printInfo('Parsing git log...');
+        const commits = parseGitLog(opts.since);
 
-      const result = syncSpecs(fuguePath, specs, commits, config, opts.dryRun ?? false);
+        if (commits.length === 0) {
+          if (!opts.dryRun) {
+            const { outPath, compiled } = rebuildMatrixFromSpecs(fuguePath);
+            printInfo('No commits with REQ-IDs found.');
+            printSuccess(
+              `Matrix synchronized (${compiled.stats.active_reqs} active REQs) → ${chalk.cyan(outPath)}`,
+            );
+          } else {
+            printInfo('No commits with REQ-IDs found.');
+          }
+          return;
+        }
+
+        printInfo(`Found ${commits.length} commits with REQ-IDs`);
+
+        const result = syncSpecs(fuguePath, specs, commits, config, opts.dryRun ?? false);
+
+        if (!opts.dryRun) {
+          rebuildMatrixFromSpecs(fuguePath);
+        }
 
       // Output summary (TRAC-008)
       const prefix = opts.dryRun ? chalk.yellow('[dry-run] ') : '';

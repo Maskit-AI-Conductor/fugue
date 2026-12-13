@@ -43,11 +43,12 @@ import { runConductorAnalysis, extractRequirements } from '../agents/conductor.j
 import { assignModels } from '../agents/aiops.js';
 import { saveAgentDef, appendAgentLog } from '../agents/runner.js';
 import { postProcessReqs } from '../core/postprocess.js';
+import { importReaBundleToFugue } from '../core/rea-importer.js';
 import { printSuccess, printError, printInfo, printWarning, createSpinner } from '../utils/display.js';
 import { minimatch } from '../utils/glob.js';
 import { emitEvent } from '../notifications/index.js';
 
-const MAX_FILE_SIZE = 50_000;
+const DEFAULT_MAX_FILE_SIZE = 200_000;
 const MAX_BATCH_CHARS = 15_000;
 
 // --- Elapsed time helper ---
@@ -63,11 +64,23 @@ function formatElapsed(ms: number): string {
 // --- Main snapshot command with subcommands ---
 
 export const snapshotCommand = new Command('snapshot')
-  .description('Reverse-engineer codebase into requirements (staging workflow)')
+  .description('Reverse-engineer codebase or import REA evidence bundle into requirements')
   .option('--clean', 'Clear existing specs before running snapshot')
-  .action(async (opts: { clean?: boolean }) => {
-    await runSnapshot(opts);
-  });
+  .option('--from-rea <bundlePath>', 'Deterministically import REA obligation/evidence bundle JSON/YAML without LLM calls')
+  .option('--area <prefix>', 'Domain area prefix for imported REQs (e.g. PAY, SCOP)')
+  .option('--apply', 'Apply imported REQs directly to .fugue/specs/ and compile MATRIX.md')
+  .option('--sync-kickoff', 'Synchronize unresolved REA unknowns into .fugue/kickoff.yaml missing_client_assets')
+  .action(
+    async (opts: {
+      clean?: boolean;
+      fromRea?: string;
+      area?: string;
+      apply?: boolean;
+      syncKickoff?: boolean;
+    }) => {
+      await runSnapshot(opts);
+    },
+  );
 
 // Subcommand: review
 snapshotCommand
@@ -98,10 +111,55 @@ snapshotCommand
 // snapshot (main) — analyze + save to staging
 // =============================================
 
-async function runSnapshot(opts: { clean?: boolean }): Promise<void> {
+async function runSnapshot(opts: {
+  clean?: boolean;
+  fromRea?: string;
+  area?: string;
+  apply?: boolean;
+  syncKickoff?: boolean;
+}): Promise<void> {
   try {
     const fugueDir = requireFugueDir();
     const config = loadConfig(fugueDir);
+
+    // Deterministic REA → Fugue importer path (zero LLM calls)
+    if (opts.fromRea) {
+      if (opts.clean) {
+        const specsDir = path.join(fugueDir, 'specs');
+        if (fs.existsSync(specsDir)) {
+          const files = fs.readdirSync(specsDir).filter((f) => f.endsWith('.yaml'));
+          for (const f of files) fs.unlinkSync(path.join(specsDir, f));
+        }
+        printInfo('Cleared existing specs');
+      }
+
+      const reaResult = importReaBundleToFugue(fugueDir, opts.fromRea, {
+        areaPrefix: opts.area,
+        apply: opts.apply,
+        syncKickoff: opts.syncKickoff,
+      });
+
+      const destLabel = reaResult.applied ? '.fugue/specs/' : '.fugue/staging/';
+      printSuccess(
+        `Imported REA bundle: ${reaResult.reqs_imported} REQs → ${destLabel}, ${reaResult.unknowns_imported} Unknowns → .fugue/unknowns/`,
+      );
+      if (reaResult.req_ids.length > 0) {
+        console.log(`  ${chalk.dim('REQs:')}     ${chalk.cyan(reaResult.req_ids.join(', '))}`);
+      }
+      if (reaResult.unknown_ids.length > 0) {
+        console.log(`  ${chalk.dim('Unknowns:')} ${chalk.magenta(reaResult.unknown_ids.join(', '))}`);
+      }
+      if (reaResult.kickoff_synced_assets.length > 0) {
+        console.log(
+          `  ${chalk.dim('Kickoff:')}  synced ${reaResult.kickoff_synced_assets.length} missing_client_assets (${reaResult.kickoff_synced_assets.join(', ')})`,
+        );
+      }
+      if (reaResult.matrix_markdown_path) {
+        console.log(`  ${chalk.dim('Matrix:')}   ${chalk.cyan(reaResult.matrix_markdown_path)}`);
+      }
+      return;
+    }
+
     const registry = loadModels(fugueDir);
     const root = path.dirname(fugueDir);
 
@@ -729,15 +787,22 @@ function printDiffSummary(diff: DiffEntry[]): void {
 // File scanning helpers (unchanged)
 // =============================================
 
-function scanFiles(root: string, config: { scan?: { include?: string[]; exclude?: string[] } }): string[] {
+function scanFiles(
+  root: string,
+  config: { scan?: { include?: string[]; exclude?: string[]; max_file_size?: number } },
+): string[] {
   const includes = config.scan?.include ?? ['**/*.py'];
   const excludes = config.scan?.exclude ?? [];
+  const maxFileSize =
+    typeof config.scan?.max_file_size === 'number' && config.scan.max_file_size > 0
+      ? config.scan.max_file_size
+      : DEFAULT_MAX_FILE_SIZE;
   const files: Set<string> = new Set();
 
   for (const pattern of includes) {
     for (const f of globSync(root, pattern)) {
       if (!fs.statSync(f).isFile()) continue;
-      if (fs.statSync(f).size > MAX_FILE_SIZE) continue;
+      if (fs.statSync(f).size > maxFileSize) continue;
       const rel = path.relative(root, f);
       if (excludes.some((ex) => minimatch(rel, ex))) continue;
       files.add(f);

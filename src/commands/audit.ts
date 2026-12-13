@@ -1,5 +1,5 @@
 /**
- * fugue audit — Run audit (gap detection, gate judgment).
+ * fugue audit — Run audit (gap detection, symbol-aware code_refs validation, gate judgment).
  */
 
 import fs from 'node:fs';
@@ -9,14 +9,17 @@ import chalk from 'chalk';
 import {
   requireFugueDir,
   loadConfig,
-  loadSpecs,
+  loadSpecsWithDiagnostics,
   loadMatrix,
   loadModels,
+  loadUnknowns,
+  evaluateCodeRefs,
+  evaluateReqV31Warnings,
 } from '../core/project.js';
 import { getConductorAdapter } from '../models/registry.js';
 import { AUDIT_SYSTEM_PROMPT, buildAuditPrompt } from '../prompts/audit.js';
 import { appendAgentLog } from '../agents/runner.js';
-import { printSuccess, printError, printWarning, printInfo, createSpinner } from '../utils/display.js';
+import { printError, printWarning, printInfo, createSpinner } from '../utils/display.js';
 import { saveYaml } from '../utils/yaml.js';
 import { emitEvent } from '../notifications/index.js';
 
@@ -27,22 +30,33 @@ interface AuditResult {
 }
 
 export const auditCommand = new Command('audit')
-  .description('Run audit: check REQ coverage, test gaps, code changes')
+  .description('Run audit: check REQ coverage, test gaps, symbol code_refs, code changes')
   .option('--quick', 'Quick audit (file-based, no model call)', true)
   .option('--gate', 'Run gate judgment (PASS/CONDITIONAL/FAIL)')
   .action(async (opts: { quick?: boolean; gate?: boolean }) => {
     try {
       const fugueDir = requireFugueDir();
-      const reqs = loadSpecs(fugueDir);
+      const { specs: reqs, corrupted_specs } = loadSpecsWithDiagnostics(fugueDir);
+
+      if (corrupted_specs.length > 0) {
+        printWarning(
+          `Detected ${corrupted_specs.length} corrupted REQ YAML file(s) isolated during load:`,
+        );
+        for (const c of corrupted_specs) {
+          console.log(`  ${chalk.red('CORRUPTED')} ${c.file} — ${c.error}`);
+        }
+      }
 
       if (reqs.length === 0) {
-        printWarning('No requirements to audit. Run `fugue plan import` or `fugue snapshot` first.');
+        printWarning('No valid requirements to audit. Run `fugue plan import` or `fugue snapshot` first.');
         return;
       }
 
       const matrix = loadMatrix(fugueDir);
+      const unknowns = loadUnknowns(fugueDir);
       const entries = matrix?.entries ?? {};
       const root = path.dirname(fugueDir);
+      const fileCache = new Map<string, string | null>();
 
       const results: Record<string, AuditResult[]> = {
         pass: [],
@@ -59,29 +73,44 @@ export const auditCommand = new Command('audit')
         const codeRefs = entry.code_refs ?? req.code_refs ?? [];
         const testRefs = entry.test_refs ?? req.test_refs ?? [];
 
-        const hasCode = codeRefs.length > 0;
-        let codeExists = false;
-        if (hasCode) {
-          for (const ref of codeRefs) {
-            if (fs.existsSync(path.join(root, ref))) {
-              codeExists = true;
-              break;
-            }
-          }
-        }
+        const codeEval = evaluateCodeRefs(root, codeRefs, fileCache);
+        const hasClauseTest =
+          Array.isArray(req.clauses) &&
+          req.clauses.some(
+            (c) =>
+              Array.isArray(c.items) &&
+              c.items.some((it) => typeof it.test_ref === 'string' && it.test_ref.trim().length > 0),
+          );
+        const hasTest = testRefs.length > 0 || hasClauseTest;
+        const v31Warnings = evaluateReqV31Warnings(req, unknowns);
 
-        const hasTest = testRefs.length > 0;
-
-        if (!hasCode) {
-          if (['CONFIRMED', 'DRAFT'].includes(req.status)) {
+        if (!codeEval.hasCode) {
+          if (v31Warnings.length > 0) {
+            const baseDetail = ['CONFIRMED', 'DRAFT'].includes(req.status)
+              ? 'not implemented'
+              : 'no code mapped';
+            results.warn.push({
+              id: req.id,
+              title: req.title,
+              detail: `${baseDetail}; ${v31Warnings.join('; ')}`,
+            });
+          } else if (['CONFIRMED', 'DRAFT'].includes(req.status)) {
             results.new.push({ id: req.id, title: req.title, detail: 'not implemented' });
           } else {
             results.warn.push({ id: req.id, title: req.title, detail: 'no code mapped' });
           }
-        } else if (!codeExists) {
-          results.stale.push({ id: req.id, title: req.title, detail: 'code file missing' });
+        } else if (!codeEval.valid) {
+          results.stale.push({ id: req.id, title: req.title, detail: codeEval.detail });
         } else if (!hasTest) {
-          results.warn.push({ id: req.id, title: req.title, detail: 'no tests' });
+          const detail =
+            v31Warnings.length > 0 ? `no tests; ${v31Warnings.join('; ')}` : 'no tests';
+          results.warn.push({ id: req.id, title: req.title, detail });
+        } else if (v31Warnings.length > 0) {
+          results.warn.push({
+            id: req.id,
+            title: req.title,
+            detail: v31Warnings.join('; '),
+          });
         } else {
           results.pass.push({ id: req.id, title: req.title, detail: 'ok' });
         }
@@ -129,9 +158,6 @@ export const auditCommand = new Command('audit')
       // Display results
       console.log();
 
-      for (const [, title, detail] of results.pass.map((r) => [r.id, r.title, r.detail])) {
-        // skip individual pass display for brevity
-      }
       for (const r of results.pass) {
         console.log(`  ${chalk.green('PASS')}  ${r.id}: ${r.title}`);
       }
@@ -155,7 +181,7 @@ export const auditCommand = new Command('audit')
         console.log();
         if (results.stale.length > 0 || results.fail.length > 0) {
           console.log(`  ${chalk.red.bold('Gate: FAIL')} — stale or failing items`);
-        } else if (results.warn.length > 0 || results.new.length > 0) {
+        } else if (results.warn.length > 0 || results.new.length > 0 || corrupted_specs.length > 0) {
           console.log(`  ${chalk.yellow.bold('Gate: CONDITIONAL PASS')} — warnings/todos remain`);
         } else {
           console.log(`  ${chalk.green.bold('Gate: PASS')}`);
@@ -164,12 +190,13 @@ export const auditCommand = new Command('audit')
 
       // Save audit result
       const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-      const auditResult = {
+      const auditResult: Record<string, unknown> = {
         timestamp: new Date().toISOString(),
         summary: Object.fromEntries(
           Object.entries(results).map(([k, v]) => [k, v.length]),
         ),
         details: results,
+        ...(corrupted_specs.length > 0 ? { corrupted_specs } : {}),
       };
       const reportsDir = path.join(fugueDir, 'reports');
       fs.mkdirSync(reportsDir, { recursive: true });
@@ -179,9 +206,10 @@ export const auditCommand = new Command('audit')
       console.log(`  ${chalk.dim(`Saved to .fugue/reports/audit-${ts}.yaml`)}`);
 
       // Emit notification
-      const totalIssues = Object.values(auditResult.summary).reduce((a, b) => a + (b as number), 0);
+      const summaryObj = auditResult.summary as Record<string, number>;
+      const totalIssues = Object.values(summaryObj).reduce((a, b) => a + b, 0);
       await emitEvent(fugueDir, 'audit.complete', `Audit complete`, {
-        Summary: Object.entries(auditResult.summary).map(([k, v]) => `${k}:${v}`).join(' '),
+        Summary: Object.entries(summaryObj).map(([k, v]) => `${k}:${v}`).join(' '),
         'Total Items': String(totalIssues),
       });
     } catch (err: unknown) {
