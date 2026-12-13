@@ -208,11 +208,27 @@ planCommand
           ? `REQ-${areaPrefix}-${String(nextNum).padStart(3, '0')}`
           : `REQ-${String(nextNum).padStart(3, '0')}`;
         nextNum++;
+        const summaryHuman = typeof raw.summary_human === 'string' ? raw.summary_human.trim() : '';
+        const acceptance = Array.isArray(raw.acceptance)
+          ? (raw.acceptance as unknown[]).map((a) => String(a).trim()).filter(Boolean)
+          : [];
+        const baseDescription = String(raw.description ?? '').trim();
+        const combinedDescription =
+          baseDescription ||
+          [
+            summaryHuman ? `무슨 기능인가:\n${summaryHuman}` : '',
+            acceptance.length > 0 ? `Acceptance:\n${acceptance.map((a) => `- ${a}`).join('\n')}` : '',
+          ]
+            .filter(Boolean)
+            .join('\n\n');
+
         rawReqs.push({
           id: newId,
           title: String(raw.title ?? ''),
           priority: String(raw.priority ?? 'MEDIUM'),
-          description: String(raw.description ?? ''),
+          description: combinedDescription,
+          ...(summaryHuman ? { summary_human: summaryHuman } : {}),
+          ...(acceptance.length > 0 ? { acceptance } : {}),
           status: 'DRAFT',
           created: now,
           code_refs: [],

@@ -13,6 +13,7 @@ import {
   loadMatrix,
   saveMatrix,
   loadUnknowns,
+  isOkfEnabled,
   type TraceMatrix,
   type ReqSpec,
   type UnknownData,
@@ -157,11 +158,225 @@ function countReqClauses(req: ReqSpec): { l4: number; l5: number; clauseTestRefs
 }
 
 /**
- * Deterministically compile .fugue/matrix/MATRIX.md from .fugue/ SSOT.
+ * Format an internal entity link enforcing `[ID: 한글 기능명](target)` (REQ-DCMP-006).
+ * Never emits bare `[ID](target)` links.
  */
-export function compileMatrixMarkdown(fuguePath: string): CompiledMatrix {
+export function formatLabeledEntityLink(id: string, title: string, target: string): string {
+  const cleanId = id.trim();
+  const cleanTitle = (title || '').trim().replace(/[\r\n]+/g, ' ').replace(/\]/g, ')');
+  const displayTitle = cleanTitle && cleanTitle !== cleanId ? cleanTitle : `${cleanId} 항목`;
+  return `[${cleanId}: ${displayTitle}](${target})`;
+}
+
+/**
+ * Compile Dual-Layer OKF v0.1 Chapter-grouped Markdown (REQ-DCMP-006, REQ-PDET-013):
+ * - Business journey chapters with 3-4 line narrative flow summary
+ * - Pure ASCII H3 entity anchors (`### REQ-XXX-001`) + next-line `**한글 제목**`
+ * - Layer 1: plain "무슨 기능인가" narrative + `[ID: 한글 기능명]` labeled links
+ * - Layer 2: vendor-neutral standard GFM + HTML5 `<details>` block isolating machine metadata
+ */
+export function compileDualLayerMatrixMarkdown(fuguePath: string): CompiledMatrix {
   const projectRoot = path.dirname(fuguePath);
   const config = loadConfig(fuguePath);
+  const kickoff = loadKickoff(fuguePath);
+  const projectName =
+    config.project_name || kickoff?.project_name || path.basename(projectRoot);
+  const configuredAreas = config.generation?.req_naming?.areas ?? {};
+
+  const allSpecs = loadSpecs(fuguePath).sort((a, b) => compareLex(a.id, b.id));
+  const activeSpecs = allSpecs.filter((s) => s.status !== 'DEPRECATED');
+  const matrix = loadMatrix(fuguePath);
+  const entries = matrix?.entries ?? {};
+  const allUnknowns: UnknownData[] = loadUnknowns(fuguePath).sort((a, b) =>
+    compareLex(a.id, b.id),
+  );
+  const unresolvedUnknowns = allUnknowns.filter((u) => u.status !== 'resolved');
+
+  const rows = activeSpecs.map((req) => {
+    const area = extractReqArea(req.id);
+    const entry = entries[req.id];
+    const { l4, l5, clauseTestRefs } = countReqClauses(req);
+    const codeRefs = [
+      ...new Set(
+        (entry?.code_refs ?? req.code_refs ?? []).filter(
+          (r) => typeof r === 'string' && r.trim().length > 0,
+        ),
+      ),
+    ];
+    const testRefs = [
+      ...new Set(
+        [...(entry?.test_refs ?? req.test_refs ?? []), ...clauseTestRefs].filter(
+          (r) => typeof r === 'string' && r.trim().length > 0,
+        ),
+      ),
+    ];
+    return {
+      req,
+      area,
+      codeRefs,
+      testRefs,
+      l4,
+      l5,
+      hasCode: codeRefs.length > 0,
+      hasSymbol: codeRefs.some(isSymbolCodeRef),
+      hasTest: testRefs.length > 0,
+    };
+  });
+
+  const activeReqs = rows.length;
+  const doneReqs = rows.filter((r) => r.req.status === 'DONE').length;
+  const totalL4 = rows.reduce((s, r) => s + r.l4, 0);
+  const totalL5 = rows.reduce((s, r) => s + r.l5, 0);
+  const codeMappedReqs = rows.filter((r) => r.hasCode).length;
+  const symbolMappedReqs = rows.filter((r) => r.hasSymbol).length;
+  const symbolMappedPct = activeReqs > 0 ? Math.round((symbolMappedReqs / activeReqs) * 100) : 0;
+  const testMappedReqs = rows.filter((r) => r.hasTest).length;
+
+  const domainMap = new Map<string, typeof rows>();
+  for (const row of rows) {
+    if (!domainMap.has(row.area)) domainMap.set(row.area, []);
+    domainMap.get(row.area)!.push(row);
+  }
+  const sortedDomains = [...domainMap.keys()].sort(compareLex);
+
+  function getAreaLabel(area: string): string {
+    const custom = configuredAreas[area];
+    if (typeof custom === 'string' && custom.trim().length > 0) return custom.trim();
+    return area === 'GEN' ? '일반 업무 흐름' : `${area} 업무 영역`;
+  }
+
+  const lines: string[] = [];
+  lines.push(`# Traceability Matrix — ${projectName}`);
+  lines.push('');
+  lines.push('> **AUTO-GENERATED FROM `.fugue/` SSOT (Dual-Layer OKF v0.1) — DO NOT EDIT MANUALLY.**');
+  lines.push('> 사람과 에이전트가 함께 읽는 업무 여정 기반 2층 추적성 매트릭스입니다.');
+  lines.push('');
+
+  // Chapter map table (compact summary)
+  lines.push('## 1. 한눈에 보는 업무 여정 지도');
+  lines.push('');
+  lines.push(
+    '> **이 장의 업무 흐름**: 프로젝트의 전체 요구사항을 업무 여정(Chapter) 단위로 묶어 한눈에 파악할 수 있도록 정리했습니다. 각 장을 클릭하면 비개발자도 이해할 수 있는 기능 설명과 연결된 화면·프로그램·테스트 문서를 바로 따라갈 수 있습니다.',
+  );
+  lines.push('');
+  if (sortedDomains.length === 0) {
+    lines.push('_등록된 활성 요구사항이 없습니다._');
+    lines.push('');
+  } else {
+    lines.push('| Chapter | 업무 영역 | 활성 REQ | 완료 | 코드 매핑 | 테스트 매핑 |');
+    lines.push('| --- | --- | --- | --- | --- | --- |');
+    sortedDomains.forEach((area, idx) => {
+      const domRows = domainMap.get(area)!;
+      const domDone = domRows.filter((r) => r.req.status === 'DONE').length;
+      const domCode = domRows.filter((r) => r.hasCode).length;
+      const domTest = domRows.filter((r) => r.hasTest).length;
+      lines.push(
+        `| Chapter ${idx + 1} | ${escapeMdTableCell(getAreaLabel(area))} (\`${area}\`) | ${domRows.length} | ${domDone} | ${domCode}/${domRows.length} | ${domTest}/${domRows.length} |`,
+      );
+    });
+    lines.push('');
+  }
+
+  // Chapters with pure ASCII H3 anchors + Dual-Layer <details>
+  sortedDomains.forEach((area, idx) => {
+    const domRows = domainMap.get(area)!;
+    const areaLabel = getAreaLabel(area);
+    lines.push(`## Chapter ${idx + 1}. ${areaLabel}`);
+    lines.push('');
+    lines.push(
+      `> **이 장의 업무 흐름**: 이 장은 ${areaLabel} 영역의 총 ${domRows.length}개 핵심 기능 요구사항을 다룹니다. 각 요구사항은 사용자 관점의 업무 목적과 기대 동작을 먼저 설명하고, 하단의 접이식 정밀 계약 블록에 코드 심볼·테스트 참조·세부 절 정보를 분리 보관합니다.`,
+    );
+    lines.push('');
+
+    for (const row of domRows) {
+      const { req, codeRefs, testRefs, l4, l5 } = row;
+      const rawNarrative =
+        typeof req.summary_human === 'string' && req.summary_human.trim()
+          ? req.summary_human.trim()
+          : (req.description ?? '')
+              .replace(/\r\n/g, '\n')
+              .replace(/^무슨 기능인가[^:]*:\s*/i, '')
+              .split(/\n\nAcceptance:/i)[0]
+              .replace(/\n+/g, ' ')
+              .trim();
+      const humanSummary =
+        rawNarrative && /[.!?다요]$/.test(rawNarrative)
+          ? rawNarrative
+          : `${rawNarrative || req.title} 기능을 제공하여 사용자가 안정적으로 업무를 처리할 수 있게 합니다. 관련 변경 시 추적성 게이트와 회귀 검증 기준으로 활용됩니다.`;
+
+      // Pure ASCII H3 + next-line bold title (REQ-PDET-013)
+      lines.push(`### ${req.id}`);
+      lines.push(`**${req.title}**`);
+      lines.push('');
+      lines.push(`- **무슨 기능인가**: ${humanSummary}`);
+      lines.push(
+        `- **연결 문서**: 정본 ${formatLabeledEntityLink(req.id, req.title, `../specs/${encodeURIComponent(req.id)}.yaml`)} · 상태 \`${req.status}\` · 우선순위 \`${req.priority}\``,
+      );
+      lines.push('');
+      lines.push('<details>');
+      lines.push('<summary>에이전트·개발자 정밀 추적 메타데이터 (Code Refs · Tests · Clauses)</summary>');
+      lines.push('');
+      lines.push(`- **status**: \`${req.status}\``);
+      lines.push(`- **priority**: \`${req.priority}\``);
+      lines.push(
+        `- **depth_clauses**: \`${req.depth_level ? `L${req.depth_level}` : `D${req.detail_level ?? 1}`} (${l4} L4 / ${l5} L5)\``,
+      );
+      if (req.parent_req) {
+        lines.push(`- **parent_req**: \`${req.parent_req}\``);
+      }
+      lines.push(
+        `- **code_refs**: ${codeRefs.length > 0 ? codeRefs.map((r) => `\`${r}\``).join(', ') : '[]'}`,
+      );
+      lines.push(
+        `- **test_refs**: ${testRefs.length > 0 ? testRefs.map((r) => `\`${r}\``).join(', ') : '[]'}`,
+      );
+      lines.push('');
+      lines.push('</details>');
+      lines.push('');
+    }
+  });
+
+  const body = lines.join('\n').replace(/\r\n/g, '\n').replace(/\s+$/, '') + '\n';
+  const hash = crypto.createHash('sha256').update(body, 'utf8').digest('hex');
+  const header = `<!-- fugue-matrix-sha256: ${hash} -->`;
+  const markdown = `${header}\n${body}`;
+
+  return {
+    hash,
+    header,
+    body,
+    markdown,
+    stats: {
+      project_name: projectName,
+      active_reqs: activeReqs,
+      done_reqs: doneReqs,
+      l4_clauses: totalL4,
+      l5_clauses: totalL5,
+      code_mapped_reqs: codeMappedReqs,
+      symbol_mapped_reqs: symbolMappedReqs,
+      symbol_mapped_pct: symbolMappedPct,
+      test_mapped_reqs: testMappedReqs,
+      unresolved_unknowns: unresolvedUnknowns.length,
+      total_unknowns: allUnknowns.length,
+      domains_count: sortedDomains.length,
+    },
+  };
+}
+
+/**
+ * Deterministically compile .fugue/matrix/MATRIX.md from .fugue/ SSOT.
+ * Uses Dual-Layer OKF v0.1 format when `okf.enabled: true` (or `opts.dualLayer: true`);
+ * preserves v0.10.0 format for legacy workspaces (Opt-in compatibility).
+ */
+export function compileMatrixMarkdown(
+  fuguePath: string,
+  opts?: { dualLayer?: boolean },
+): CompiledMatrix {
+  const config = loadConfig(fuguePath);
+  if (opts?.dualLayer === true || isOkfEnabled(config)) {
+    return compileDualLayerMatrixMarkdown(fuguePath);
+  }
+  const projectRoot = path.dirname(fuguePath);
   const kickoff = loadKickoff(fuguePath);
   const projectName =
     config.project_name || kickoff?.project_name || path.basename(projectRoot);

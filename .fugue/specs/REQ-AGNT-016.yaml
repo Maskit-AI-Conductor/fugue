@@ -1,0 +1,33 @@
+id: REQ-AGNT-016
+title: 기존 Fugue 소스코드 내 PMS 하드코딩 전량 숙청 및 CI 단방향 순결성 린트 게이트
+priority: HIGH
+description: |-
+  무슨 기능인가 (기획 배경 & 사용자 시나리오):
+  기존 Fugue 소스코드(src/core/, src/mcp/)를 전수 점검한 결과, 특정 상위 웹 앱(Maskit PMS)의 제품명, 전용 세션 채널('pms-web-session'), 전용 요청 ID 필드(pms_req_id)가 코어 타입·하네스·MCP 안내 문구에 직접 박혀 있는 의존성 역전이 확인되었다. Fugue가 git처럼 100% Standalone 엔진으로 독립 동작하려면 기존 오염 지점을 모두 범용 스키마와 중립 문구로 치환하고(구 레포 호환은 읽기 별칭으로만 허용), CI 순결성 린트가 코어 코드로 특정 웹 앱 명칭이 재유입되는 것을 영구 차단해야 한다.
+
+  Acceptance:
+  - src/core/schema-v3.ts:142의 HUMAN_AUTH_CHANNELS = ['pms-web-session', 'human-gpg-cli']를 ['cli-tty', 'git-signature', 'external-attestation']로 중립화한다('pms-web-session'은 하위호환 디시리얼라이저 읽기 별칭으로만 매핑 후 폐기 예고).
+  - src/core/schema-v3.ts:187,551-552, src/core/project.ts:876, src/core/harness.ts:307-308의 코어 Task pms_req_id 필드를 범용 external_ref?: { system: string; id: string } 또는 external_ticket_id?: string으로 대체한다(기존 YAML 읽기 시 pms_req_id 하위호환 매핑 유지, 신규 쓰기·하네스 출력은 중립 라벨 사용).
+  - src/core/harness.ts:278, src/mcp/tools.ts:97,264,869,900,1022, src/mcp/server.ts:98의 "Sign in Maskit PMS Human Desk." / "in Maskit PMS" 문구를 전량 제거하고 "Authenticate via local Fugue CLI (TTY/Git signature) or configured external attestation provider" 계열 중립 문구로 통일한다.
+  - CI 순결성 게이트(lint/test)를 추가해 src/ 하위(명시적 하위호환 디시리얼라이저 화이트리스트 제외)에 "Maskit PMS" 또는 "pms-web-session" 문자열이 신규 유입되면 즉시 린트 실패로 차단한다.
+  - 중립화 완료 후 기존 테스트 및 신규 Standalone(외부 웹 앱 없음) 테스트가 모두 PASS한다.
+
+  배경: 2026-12-13 Phase 0 최종 확정 — 기존 소스코드 PMS 하드코딩 숙청 및 CI 순결성 게이트.
+  Domain: AGNT (에이전트 거버넌스·아키텍처 순결성)
+  Reporter: fugue-pm 2026-12-13
+status: CONFIRMED
+created: '2026-12-13T10:35:00.000Z'
+confirmed_at: '2026-12-13T11:26:00.000Z'
+code_refs: []
+test_refs: []
+detail_level: 1
+revision: 1
+history:
+  - rev: 1
+    at: '2026-12-13T11:26:00.000Z'
+    by: ceo (via fugue-pm)
+    field: status
+    from: DRAFT
+    to: CONFIRMED
+    reason: CEO Phase 0~5 마스터 실행 계획 최종 승인
+source_doc: docs/requirements/12-okf-4pillar-closedloop-and-dual-layer.md
