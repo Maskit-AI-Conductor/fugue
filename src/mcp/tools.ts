@@ -29,6 +29,7 @@ import {
   evaluateCodeRefs,
   evaluateReqV31Warnings,
   rebuildMatrixFromSpecs,
+  isOkfEnabled,
   type ReqSpec,
   type AiContext,
   type ReqDepthLevel,
@@ -57,6 +58,10 @@ import { minimatch } from '../utils/glob.js';
 import { parseGitLog, syncSpecs, type SyncResult } from '../commands/sync.js';
 import { getChangedFiles, reverseMap } from '../commands/verify.js';
 import { analyzeImpact } from '../commands/impact.js';
+import { indexOkfGraph, queryOkfGraph } from '../core/okf-graph.js';
+import { runOkfStrictVerify } from '../core/okf-verify.js';
+import { runReadabilityLint } from '../core/readability-linter.js';
+import { NEUTRAL_AUTH_MESSAGE } from '../core/attestation.js';
 
 // =============================================
 // Types
@@ -94,7 +99,7 @@ function errorResult(message: string): ToolResult {
 }
 
 function humanSignatureRequiredResult(
-  message = 'Human approval signature cannot be forged via MCP. Sign in Maskit PMS Human Desk.',
+  message = `Human approval signature cannot be forged via MCP. ${NEUTRAL_AUTH_MESSAGE}`,
 ): ToolResult {
   return {
     content: [
@@ -102,8 +107,11 @@ function humanSignatureRequiredResult(
         type: 'text',
         text: JSON.stringify(
           {
+            status: 403,
             code: 403,
+            error_code: 'HUMAN_SIGNATURE_REQUIRED',
             error: '403 HUMAN_SIGNATURE_REQUIRED',
+            caller: 'mcp',
             message,
           },
           null,
@@ -261,7 +269,7 @@ export function getToolList(): ToolDef[] {
     },
     {
       name: 'fugue_confirm',
-      description: '[WRITE-LOCKED] Human requirement confirmation requires authenticated human signature in Maskit PMS Human Desk (returns 403 HUMAN_SIGNATURE_REQUIRED on MCP).',
+      description: '[WRITE-LOCKED] Human requirement confirmation requires authenticated human signature via local Fugue CLI (TTY/Git signature) or configured external attestation provider (returns 403 HUMAN_SIGNATURE_REQUIRED on MCP).',
       inputSchema: {
         type: 'object',
         properties: {
@@ -493,6 +501,20 @@ export function getToolList(): ToolDef[] {
         },
       },
     },
+    {
+      name: 'fugue_graph_query',
+      description: 'Query or index the deterministic OKF v0.1 4-pillar graph (REQ <-> PG <-> SCR <-> TC) from specs/ Single Write Primary and read-only .fugue/graph-cache.json.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['show', 'index'], description: 'Action: show entity neighborhood or index entire graph' },
+          entityId: { type: 'string', description: 'Target entity ID (e.g. REQ-CORE-008, PG-ORDER-001, SCR-ORDER-001, TC-E2E-001)' },
+          depth: { type: ['number', 'string'], description: 'Traversal depth (1, 2, or "all")' },
+          okfRoot: { type: 'string', description: 'Optional override for OKF specs directory' },
+          path: { type: 'string', description: 'Project path (default: cwd)' },
+        },
+      },
+    },
   ];
 }
 
@@ -526,6 +548,7 @@ export async function handleRequest(name: string, args: Record<string, unknown>)
       case 'fugue_impact': return handleImpact(args);
       case 'fugue_import_rea': return handleImportRea(args);
       case 'fugue_import_tree': return handleImportTree(args);
+      case 'fugue_graph_query': return handleGraphQuery(args);
       default:
         return errorResult(`Unknown tool: ${name}`);
     }
@@ -799,12 +822,23 @@ function handleAudit(args: Record<string, unknown>): ToolResult {
     }
   }
 
+  const config = loadConfig(fugueDir);
+  const okfEnabled = isOkfEnabled(config);
+  const okfVerify = okfEnabled ? runOkfStrictVerify(fugueDir, { config }) : null;
+  const readability =
+    okfEnabled || args.readability === true ? runReadabilityLint(fugueDir, { config }) : null;
+  const okfFailCount =
+    (okfVerify ? okfVerify.violations.filter((v) => v.severity === 'FAIL').length : 0) +
+    (okfEnabled && readability ? readability.blocking_count : 0);
+
   const response: Record<string, unknown> = {
+    okf_enabled: okfEnabled,
     results: {
       pass: results.pass.length,
       warn: results.warn.length,
       todo: results.todo.length,
       stale: results.stale.length,
+      ...(okfEnabled ? { fail: okfFailCount } : {}),
     },
     details: [
       ...results.pass,
@@ -813,6 +847,8 @@ function handleAudit(args: Record<string, unknown>): ToolResult {
       ...results.stale,
     ],
     corrupted_specs,
+    ...(okfVerify ? { okf_verify: okfVerify } : {}),
+    ...(readability ? { readability } : {}),
   };
 
   if (corrupted_specs.length > 0) {
@@ -822,7 +858,7 @@ function handleAudit(args: Record<string, unknown>): ToolResult {
   }
 
   if (args.gate) {
-    if (results.stale.length > 0) {
+    if (results.stale.length > 0 || okfFailCount > 0) {
       response.gate = 'FAIL';
     } else if (results.warn.length > 0 || results.todo.length > 0 || corrupted_specs.length > 0) {
       response.gate = 'CONDITIONAL PASS';
@@ -866,7 +902,7 @@ function handleFeedback(args: Record<string, unknown>): ToolResult {
   // Only allow comment on already-confirmed/protected REQs; draft status transitions are only for DRAFT stage
   if (PROTECTED_REQ_STATUSES.includes(req.status) && action !== 'comment') {
     return humanSignatureRequiredResult(
-      `Cannot alter status of ${req.status} requirement ${reqId} via MCP. Sign in Maskit PMS Human Desk.`,
+      `Cannot alter status of ${req.status} requirement ${reqId} via MCP. ${NEUTRAL_AUTH_MESSAGE}`,
     );
   }
 
@@ -895,9 +931,9 @@ function handleFeedback(args: Record<string, unknown>): ToolResult {
 }
 
 function handleConfirm(_args: Record<string, unknown>): ToolResult {
-  // M1207-REQ-10: Block AI / MCP rubber-stamp confirmation
+  // Block AI / MCP rubber-stamp confirmation (REQ-AGNT-015, REQ-AGNT-016)
   return humanSignatureRequiredResult(
-    'Human approval signature cannot be forged via MCP. Sign in Maskit PMS Human Desk.',
+    `Human approval signature cannot be forged via MCP. ${NEUTRAL_AUTH_MESSAGE}`,
   );
 }
 
@@ -1019,7 +1055,7 @@ function handleProposeOutline(args: Record<string, unknown>): ToolResult {
     success: true,
     taskId: task.id,
     status: task.status,
-    note: 'Outline proposed. Awaiting PM + Human Tech Lead cross-approval signatures in Maskit PMS.',
+    note: `Outline proposed. Awaiting required human cross-approval signatures. ${NEUTRAL_AUTH_MESSAGE}`,
     task,
   });
 }
@@ -1590,5 +1626,30 @@ function handleImportTree(args: Record<string, unknown>): ToolResult {
     apply: args.apply === true,
   });
 
+  return textResult(result);
+}
+
+function handleGraphQuery(args: Record<string, unknown>): ToolResult {
+  const fugueDir = resolveFugueDir(args.path as string | undefined);
+  const entityId = (args.entityId ?? args.id) as string | undefined;
+  const action = (args.action as string | undefined) ?? (entityId ? 'show' : 'index');
+  const okfRoot = args.okfRoot as string | undefined;
+
+  if (action === 'index' || !entityId) {
+    const cache = indexOkfGraph(fugueDir, { okfRoot, writeCache: true });
+    return textResult(cache);
+  }
+
+  const rawDepth = args.depth;
+  const depth: number | 'all' =
+    rawDepth === 'all'
+      ? 'all'
+      : typeof rawDepth === 'number'
+        ? rawDepth
+        : typeof rawDepth === 'string' && !Number.isNaN(Number(rawDepth))
+          ? Number(rawDepth)
+          : 2;
+
+  const result = queryOkfGraph(fugueDir, entityId, { depth, okfRoot });
   return textResult(result);
 }

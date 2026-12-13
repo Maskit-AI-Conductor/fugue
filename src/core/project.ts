@@ -60,6 +60,21 @@ import {
   type RecommendedProbe,
   type UnknownResolution,
   type UnknownData,
+  type ExternalRef,
+  type OkfPillar,
+  type OkfConfig,
+  type OkfProgramEntity,
+  type OkfScreenEntity,
+  type OkfTestcaseEntity,
+  type GovernanceConfig,
+  type GovernanceGatePolicy,
+  type GovernanceTrackPolicy,
+  type GovernanceVerifier,
+  OKF_PILLARS,
+  OKF_ENTITY_PATTERNS,
+  classifyOkfPillar,
+  isOkfEntityId,
+  validateOkfProgramEntity,
 } from './schema-v3.js';
 import { writeCompiledMatrixMarkdown, rebuildMatrixFromSpecs } from './matrix.js';
 
@@ -118,6 +133,21 @@ export {
   type RecommendedProbe,
   type UnknownResolution,
   type UnknownData,
+  type ExternalRef,
+  type OkfPillar,
+  type OkfConfig,
+  type OkfProgramEntity,
+  type OkfScreenEntity,
+  type OkfTestcaseEntity,
+  type GovernanceConfig,
+  type GovernanceGatePolicy,
+  type GovernanceTrackPolicy,
+  type GovernanceVerifier,
+  OKF_PILLARS,
+  OKF_ENTITY_PATTERNS,
+  classifyOkfPillar,
+  isOkfEntityId,
+  validateOkfProgramEntity,
 };
 
 export const FUGUE_DIR = '.fugue';
@@ -167,6 +197,7 @@ export interface GenerationConfig {
   code_ref_validation?: {
     enabled?: boolean;
     must_exist?: boolean;
+    exclude_globs?: string[];
   };
 }
 
@@ -186,8 +217,56 @@ export interface FugueConfig {
   };
   generation?: GenerationConfig;
   progressive_detail?: ProgressiveDetailConfig;
+  okf?: OkfConfig;
+  governance?: GovernanceConfig;
+  code_ref_validation?: {
+    enabled?: boolean;
+    must_exist?: boolean;
+    exclude_globs?: string[];
+  };
   created: string;
   [key: string]: unknown;
+}
+
+export const CORE_NON_CODE_EXCLUDE_GLOBS = [
+  '.fugue/**',
+  '**/.fugue/**',
+  'node_modules/**',
+  '**/node_modules/**',
+  'dist/**',
+  '**/dist/**',
+  '**/*.md',
+  '*.md',
+] as const;
+
+export function isOkfEnabled(config: FugueConfig | null | undefined): boolean {
+  return config?.okf?.enabled === true;
+}
+
+export function resolveOkfSpecsDir(fuguePath: string, config?: FugueConfig | null): string {
+  const projectRoot = path.dirname(fuguePath);
+  const rel = config?.okf?.specs_dir ?? config?.okf?.root ?? 'specs';
+  return path.isAbsolute(rel) ? rel : path.resolve(projectRoot, rel);
+}
+
+export function resolveOkfCachePath(fuguePath: string, config?: FugueConfig | null): string {
+  const projectRoot = path.dirname(fuguePath);
+  const rel = config?.okf?.cache_path ?? '.fugue/graph-cache.json';
+  return path.isAbsolute(rel) ? rel : path.resolve(projectRoot, rel);
+}
+
+export function getCodeRefExcludeGlobs(config?: FugueConfig | null): string[] {
+  const globs = new Set<string>(CORE_NON_CODE_EXCLUDE_GLOBS);
+  for (const g of config?.scan?.exclude ?? []) {
+    if (typeof g === 'string' && g.trim()) globs.add(g.trim());
+  }
+  for (const g of config?.code_ref_validation?.exclude_globs ?? []) {
+    if (typeof g === 'string' && g.trim()) globs.add(g.trim());
+  }
+  for (const g of config?.generation?.code_ref_validation?.exclude_globs ?? []) {
+    if (typeof g === 'string' && g.trim()) globs.add(g.trim());
+  }
+  return [...globs];
 }
 
 export interface ProgressiveDetailConfig {
@@ -873,7 +952,9 @@ export interface TaskEscalation {
 
 export interface TaskData {
   id: string;
-  pms_req_id?: string;
+  external_req_id?: string;
+  external_ticket_id?: string;
+  external_ref?: ExternalRef;
   title: string;
   requester?: string;
   assignees: string[];
@@ -921,8 +1002,25 @@ export function normalizeTaskData(raw: Record<string, unknown>): TaskData {
   const normalizedSpecRefs =
     rawSpecRefs && rawSpecRefs.length > 0 ? rawSpecRefs : [...normalizedReqs];
 
+  // Transparently map legacy *_req_id keys to external_req_id on read (REQ-AGNT-016)
+  let externalReqId =
+    typeof raw.external_req_id === 'string'
+      ? raw.external_req_id
+      : typeof raw.external_ticket_id === 'string'
+        ? raw.external_ticket_id
+        : undefined;
+  if (!externalReqId) {
+    for (const key of Object.keys(raw)) {
+      if (key !== 'external_req_id' && /^[a-z]{2,8}_req_id$/.test(key) && typeof raw[key] === 'string') {
+        externalReqId = raw[key] as string;
+        break;
+      }
+    }
+  }
+
   return {
     ...(raw as unknown as TaskData),
+    ...(externalReqId ? { external_req_id: externalReqId } : {}),
     assignees: Array.isArray(raw.assignees) ? (raw.assignees as unknown[]).map(String) : [],
     created_at: typeof raw.created_at === 'string' ? raw.created_at : '',
     req_ids: normalizedReqs,

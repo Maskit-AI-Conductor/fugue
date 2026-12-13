@@ -1,0 +1,32 @@
+id: REQ-TRAC-019
+title: OKF v0.1 마크다운 지식 번들 4축 그래프 파서·인덱서, 읽기 전용 캐시 및 CLI/MCP 쿼리
+priority: HIGH
+description: |-
+  무슨 기능인가 (기획 배경 & 사용자 시나리오):
+  상위 클라이언트나 여러 개발 에이전트가 OKF 4대 정본 마크다운을 각자 정규식으로 뜯어 읽으면 파싱 기준이 어긋나고 이중 두뇌 문제가 반복된다. Fugue가 specs/ OKF v0.1 단일 쓰기 정본을 직접 파싱·인덱싱해 읽기 전용 파생 캐시(.fugue/graph-cache.json)를 만들고 CLI와 MCP로 똑같은 벤더 중립 구조화 JSON을 내려주면, 로컬 개발자·CI 스크립트·외부 오케스트레이터 누구나 한 번의 무-LLM 조회로 REQ↔PG↔SCR↔TC 연결 전체를 정확히 탐색할 수 있다.
+
+  Acceptance:
+  - specs/ OKF v0.1 번들(matrix/master-rtm.md, requirements/req-*.md, programs/pg-*.md, screens/scr-*.md, testcases/tc-*.md)의 frontmatter·순수 ASCII H3 앵커(### <ENTITY-ID>)·[ID: 한글 기능명](path#anchor) 링크를 결정론적으로 파싱해 4축 인접 그래프를 구축한다.
+  - fugue graph index가 파싱 결과를 읽기 전용 파생 캐시(.fugue/graph-cache.json, 원본 파일 SHA-256 포함)로 원자 기록하며, 캐시 삭제 시 specs/ 정본에서 100% 동일하게 재생성된다.
+  - 깨진 앵커·미존재 엔티티 링크·고아(orphan) 엔티티를 인덱싱 단계에서 즉시 탐지해 오류 목록으로 보고한다.
+  - CLI(fugue graph index / fugue graph show <ENTITY-ID> --json) 및 MCP(fugue_graph_query)가 특정 엔티티 기준 N-hop 연결 그래프와 사람용 요약을 100% 무-LLM·결정론적 정렬(ID 사전순) JSON으로 반환한다.
+
+  배경: 2026-12-13 Phase 0 최종 확정 — Single Write Primary(specs/) + 읽기 전용 캐시(.fugue/graph-cache.json).
+  Domain: TRAC (추적성)
+  Reporter: fugue-pm 2026-12-13
+status: CONFIRMED
+created: '2026-12-13T09:55:00.000Z'
+confirmed_at: '2026-12-13T11:26:00.000Z'
+code_refs: []
+test_refs: []
+detail_level: 1
+revision: 1
+history:
+  - rev: 1
+    at: '2026-12-13T11:26:00.000Z'
+    by: ceo (via fugue-pm)
+    field: status
+    from: DRAFT
+    to: CONFIRMED
+    reason: CEO Phase 0~5 마스터 실행 계획 최종 승인 및 graph-cache.json 읽기 전용 캐시 명문화
+source_doc: docs/requirements/12-okf-4pillar-closedloop-and-dual-layer.md

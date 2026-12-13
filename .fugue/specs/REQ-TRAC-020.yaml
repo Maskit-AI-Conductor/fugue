@@ -1,0 +1,32 @@
+id: REQ-TRAC-020
+title: fugue impact 역방향 영향도·연관 정책(POL-*)·잠금 액션 무-LLM 결정론적 추출
+priority: HIGH
+description: |-
+  무슨 기능인가 (기획 배경 & 사용자 시나리오):
+  신규 요구사항이나 화면·코드 변경을 시작하기 전에 기존 업무 정책이나 잠긴 UI 액션을 모르고 덮어쓰면 시스템 논리가 깨진다. CLI 개발자, CI 프리체크, AI 코드 리뷰어, 또는 선택적 외부 워크플로우 클라이언트가 추측에 의존하지 않고 근거 기반으로 충돌을 판정할 수 있도록, Fugue가 100% 무-LLM 정적 그래프 순회로 변경 대상 화면(SCR-*)·프로그램(PG-*)·DB 테이블·파일 경로에 연결된 기존 REQ-*·POL-* 정책·불변식·잠긴 UI 액션을 결정론적으로 추출해 반환한다.
+
+  Acceptance:
+  - fugue impact CLI 및 fugue_impact MCP 도구가 SCR-*, PG-*, REQ-*, DB 테이블명(table:<name>), 파일 경로 및 file#symbol을 단일 또는 복수 타깃으로 수용한다.
+  - 반환 JSON에 기존 reqs·tasks·unknowns 외에 programs(PG-*), screens(SCR-*), policies(POL-* 및 핵심 규칙), invariants(불변식), locked_ui_actions(잠금 사유·연결 태스크 포함)를 결정론적으로 포함한다.
+  - 모든 추출 항목에 id, title(한글 기능명), summary_human, matched_by(추적 경로)가 함께 제공되어 사람과 AI·외부 클라이언트 모두 즉시 판독할 수 있다.
+  - 100% 무-LLM 결정론 엔진으로 동작해 외부 서버나 LLM을 호출하지 않으며, 미존재 타깃 입력 시에도 크래시 없이 빈 결과와 warnings를 반환한다.
+
+  배경: 2026-12-13 Phase 0 최종 확정 — 무-LLM 결정론적 영향도 패킷 공급(AI 두뇌 경계 준수).
+  Domain: TRAC (추적성)
+  Reporter: fugue-pm 2026-12-13
+status: CONFIRMED
+created: '2026-12-13T09:55:00.000Z'
+confirmed_at: '2026-12-13T11:26:00.000Z'
+code_refs: []
+test_refs: []
+detail_level: 1
+revision: 1
+history:
+  - rev: 1
+    at: '2026-12-13T11:26:00.000Z'
+    by: ceo (via fugue-pm)
+    field: status
+    from: DRAFT
+    to: CONFIRMED
+    reason: CEO Phase 0~5 마스터 실행 계획 최종 승인
+source_doc: docs/requirements/12-okf-4pillar-closedloop-and-dual-layer.md

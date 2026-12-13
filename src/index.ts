@@ -27,13 +27,16 @@ import { policyCommand } from './commands/policy.js';
 import { verifyCommand } from './commands/verify.js';
 import { compileHarnessCommand } from './commands/compile-harness.js';
 import { impactCommand } from './commands/impact.js';
+import { graphCommand } from './commands/graph.js';
+import { upsertCommand } from './commands/upsert.js';
+import { exportCommand } from './commands/export.js';
 
 const program = new Command();
 
 program
   .name('fugue')
   .description('Fugue — Conductor-based AI PMO for your terminal')
-  .version('0.10.0');
+  .version('0.11.0');
 
 program.addCommand(initCommand);
 program.addCommand(modelCommand);
@@ -59,6 +62,9 @@ program.addCommand(policyCommand);
 program.addCommand(verifyCommand);
 program.addCommand(compileHarnessCommand);
 program.addCommand(impactCommand);
+program.addCommand(graphCommand);
+program.addCommand(upsertCommand);
+program.addCommand(exportCommand);
 
 const mcpCommand = new Command('mcp')
   .description('Start MCP server (for AI coding assistants)')

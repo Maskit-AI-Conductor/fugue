@@ -275,7 +275,7 @@ function formatSignatureStatus(
     | undefined,
 ): string {
   if (!sig) {
-    return `- **${label}**: UNSIGNED (Locked — requires human review in Maskit PMS)`;
+    return `- **${label}**: UNSIGNED (Locked — authenticate via local Fugue CLI or configured external attestation provider)`;
   }
   const rolePart = sig.role ? ` (${sig.role})` : '';
   const checklistPart =
@@ -304,8 +304,10 @@ function renderTaskSection(
   lines.push(`## ${sectionNum}. Active Task Scope & Cross-Approval Gate (${task.id})`);
   lines.push('');
   lines.push(`- **Task ID**: \`${task.id}\``);
-  if (task.pms_req_id) {
-    lines.push(`- **PMS Request ID**: \`${task.pms_req_id}\``);
+  const externalId =
+    task.external_req_id ?? task.external_ticket_id ?? task.external_ref?.id;
+  if (externalId) {
+    lines.push(`- **External Request ID**: \`${externalId}\``);
   }
   lines.push(`- **Title**: ${task.title}`);
   lines.push(`- **Status**: \`${task.status}\``);

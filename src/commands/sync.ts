@@ -23,6 +23,7 @@ import {
   type FugueConfig,
 } from '../core/project.js';
 import { checkMatrixDrift } from '../core/matrix.js';
+import { executeOkfUpsert, type CompletionPacket } from '../core/okf-upsert.js';
 import { printSuccess, printError, printInfo, printWarning } from '../utils/display.js';
 
 // =============================================
@@ -194,20 +195,49 @@ function syncSpecs(
 // =============================================
 
 export const syncCommand = new Command('sync')
-  .description('Sync git commits to REQ traceability matrix and compile MATRIX.md (TRAC-001~008)')
+  .description('Sync git commits to REQ traceability matrix, compile MATRIX.md, or run OKF surgical upsert')
   .option('--since <commit>', 'Sync from this commit (default: last 100 commits)')
   .option('--dry-run', 'Show what would change without saving')
   .option('--auto-enrich', 'Automatically run enrich for promoted REQs')
   .option('--check-matrix', 'Check whether .fugue/matrix/MATRIX.md is in sync without overwriting')
+  .option('--okf', 'Run OKF 4-pillar surgical upsert using --packet')
+  .option('--packet <path>', 'Completion packet JSON path (used with --okf)')
+  .option('--evidence-only', 'Only update evidence fields inside Layer-2 <details> (used with --okf)')
+  .option('--track <trackId>', 'Governance track profile (used with --okf)')
   .action(
     async (opts: {
       since?: string;
       dryRun?: boolean;
       autoEnrich?: boolean;
       checkMatrix?: boolean;
+      okf?: boolean;
+      packet?: string;
+      evidenceOnly?: boolean;
+      track?: string;
     }) => {
       try {
         const fuguePath = requireFugueDir();
+
+        if (opts.okf || opts.packet) {
+          if (!opts.packet) {
+            printError('--packet <path> is required when using --okf');
+            process.exit(1);
+          }
+          const raw =
+            opts.packet === '-'
+              ? fs.readFileSync(0, 'utf-8')
+              : fs.readFileSync(path.resolve(opts.packet), 'utf-8');
+          const packet = JSON.parse(raw) as CompletionPacket;
+          const res = executeOkfUpsert(fuguePath, packet, {
+            track: opts.track,
+            evidenceOnly: opts.evidenceOnly,
+            dryRun: opts.dryRun,
+          });
+          printSuccess(
+            `${opts.dryRun ? '[dry-run] ' : ''}OKF synced ${res.files_updated.length} file(s) in ${res.mode} mode (Layer-1 100% preserved)`,
+          );
+          return;
+        }
 
         if (opts.checkMatrix) {
           const drift = checkMatrixDrift(fuguePath);
