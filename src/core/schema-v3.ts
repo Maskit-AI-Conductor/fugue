@@ -1267,6 +1267,9 @@ export interface OkfConfig {
   specs_dir?: string;
   cache_path?: string;
   pillars?: OkfPillarsConfig;
+  ui_heading_parity?: boolean;
+  allowed_req_prefixes?: string[];
+  forbidden_title_patterns?: string[];
 }
 
 export const GOVERNANCE_VERIFIERS = [

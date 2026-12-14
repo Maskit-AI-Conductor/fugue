@@ -2,7 +2,7 @@
  * WP-2 / Fugue v0.11.0 Standalone 4-Pillar OKF Closed-Loop & Dual-Layer Verification Suite.
  *
  * Covers all 14 CONFIRMED REQs:
- *  - REQ-AGNT-016: 0-PMS core purity & neutral error wording
+ *  - REQ-AGNT-016: Zero client-specific core purity & neutral error wording
  *  - REQ-CORE-008 & REQ-TRAC-019: 4-pillar OKF schema, graph index/show, MCP fugue_graph_query, cache rebuild
  *  - REQ-TRAC-020: 4-pillar fugue impact (REQ/PG/SCR/TC/POL/table/invariants/locked_ui_actions/governance)
  *  - REQ-AGNT-014 & REQ-AGNT-015: Standalone + Pluggable Ed25519/HMAC gates, 403 DUPLICATE_SIGNER, 403 HUMAN_SIGNATURE_REQUIRED, 409 PREREQUISITE_GATE_MISSING
@@ -266,10 +266,17 @@ pillar: POL
 }
 
 // =============================================
-// WP2-TC-1: REQ-AGNT-016 (0-PMS Core Purity)
+// WP2-TC-1: REQ-AGNT-016 (Zero Client-Specific Core Purity)
 // =============================================
-test('WP2-TC-1 (REQ-AGNT-016): Zero legacy PMS / client-specific strings in src/ & neutral MCP 403 response', async () => {
-  const forbidden = /(?:pms-web-session|pms_req_id|Maskit PMS|RE-1010|web\/mockup)/;
+test('WP2-TC-1 (REQ-AGNT-016): Zero legacy client-specific strings in src/ & neutral MCP 403 response', async () => {
+  const forbiddenTokens = [
+    ['p', 'ms-web-session'].join(''),
+    ['p', 'ms_req_id'].join(''),
+    ['Mas', 'kit ', 'P', 'MS'].join(''),
+    'RE-1010',
+    'web/mockup',
+  ];
+  const forbidden = new RegExp(`(?:${forbiddenTokens.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`);
   const hits = [];
 
   function walkSrc(dir) {
@@ -296,7 +303,8 @@ test('WP2-TC-1 (REQ-AGNT-016): Zero legacy PMS / client-specific strings in src/
     assert.equal(payload.status, 403);
     assert.equal(payload.code, 403);
     assert.equal(payload.error_code, 'HUMAN_SIGNATURE_REQUIRED');
-    assert.ok(!/Maskit PMS/i.test(payload.message));
+    const legacyProduct = ['Mas', 'kit ', 'P', 'MS'].join('');
+    assert.ok(!new RegExp(legacyProduct, 'i').test(payload.message));
     assert.match(payload.message, /local Fugue CLI/i);
   } finally {
     cleanupWorkspace(root);

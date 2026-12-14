@@ -1,0 +1,37 @@
+id: REQ-PDET-015
+title: fugue audit R6 화면 정의서(SCR-*)·요구사항(REQ-*) 제목 ↔ 실제 UI 헤더(data-fugue-scr) 1:1 정합성 하드 게이트 (okf.enabled Opt-in)
+priority: HIGH
+description: |-
+  무슨 기능인가 (기획 배경 & 사용자 시나리오):
+  화면 정의서(SCR-*)나 요구사항(REQ-*)의 제목이 실제 UI 화면 상단 헤더와 다르게 적히거나, 사람용 Layer 1 제목에 개발자 은어(YAML, SQLite, postMessage, HTTP 상태코드 등)가 그대로 섞여 있으면 기획자·대표·운영자가 문서만 보고 어느 화면의 기능인지 즉각 매칭할 수 없다. fugue audit에 100% 무-LLM 결정론적 규칙 R6(UI_HEADING_MISMATCH)를 추가해 화면 정의서 제목과 UI 소스 코드의 data-fugue-scr / data-fugue-heading 헤더를 1:1 대조하고, REQ-* 최상위 화면명 접두사([TopHeader]) 및 개발자 은어 차단을 강제하되, okf.enabled Opt-in 하위호환을 100% 유지한다.
+
+  Acceptance:
+  - .fugue/config.yaml의 okf 섹션이 ui_heading_parity?: boolean, allowed_req_prefixes?: string[], forbidden_title_patterns?: string[] 선택 설정을 지원한다.
+  - R6-A (UI 헤더 1:1 정합성): UI 소스 파일(.tsx, .jsx, .html, .vue, .svelte)에서 data-fugue-scr="SCR-..." 바인딩과 data-fugue-heading(우선) 또는 태그 내부 텍스트를 추출해 화면 정의서(SCR-*)의 볼드 제목(전체 또는 '›' 리프 제목)과 1:1 일치 여부를 검증한다. <details> 내부에 status: PLANNED, status: V2, ui_binding: virtual이 명시된 항목은 코드 바인딩 누락을 면제하며, 불일치 또는 strict 모드 바인딩 누락 시 R6(UI_HEADING_MISMATCH) FAIL을 반환한다.
+  - R6-B (REQ-* 최상위 화면명 접두사 & 개발자 은어 차단): okf.ui_heading_parity: true일 때 SCR-*·REQ-* Layer 1 볼드 제목에 범용 개발자 은어(Zone N, SBX-*, TMP-*, UNK-*, YAML, SQLite, DDL, RBAC, WIP, postMessage, iframe, Action SSOT, 파일 확장자, HTTP 401/403/404/409/422/500) 및 okf.forbidden_title_patterns가 포함되면 R6 FAIL을 반환한다. 또한 REQ-* 볼드 제목이 ^[TopHeader] ... 형식으로 유효한 SCR-* 최상위 화면명 또는 okf.allowed_req_prefixes에 속하지 않으면 R6 FAIL을 반환한다.
+  - Opt-in 하위호환: okf.enabled !== true인 기존 36개 레거시 저장소에서는 R1~R6를 모두 비활성화한다. okf.enabled === true라도 okf.ui_heading_parity !== true이고 UI 코드에 data-fugue-scr 바인딩이 0건이면 R6 위반 0건으로 기존 테스트 무회귀를 보장한다.
+  - fugue audit --readability 및 fugue audit --gate가 R1~R6 요약을 출력하고, R6 위반 시 Gate: FAIL을 반환한다(--readability-warn-only 지정 시 예외).
+
+  연계 요구사항: REQ-PDET-014 (R1~R5 가독성·순수 ASCII H3 앵커 린터 확장).
+  Domain: PDET (점진적 상세화·감리)
+  Reporter: fugue-dev 2026-12-14
+status: CONFIRMED
+created: '2026-12-14T02:47:00.000Z'
+confirmed_at: '2026-12-14T02:47:00.000Z'
+code_refs:
+  - src/core/schema-v3.ts#OkfConfig
+  - src/core/readability-linter.ts#runReadabilityLint
+  - src/commands/audit.ts#auditCommand
+test_refs:
+  - tests/wp3-r6-ui-heading-parity.test.mjs
+detail_level: 1
+revision: 1
+history:
+  - rev: 1
+    at: '2026-12-14T02:47:00.000Z'
+    by: ceo
+    field: status
+    from: DRAFT
+    to: CONFIRMED
+    reason: R6(UI_HEADING_MISMATCH) 화면 정의서·REQ 제목 ↔ 실제 UI 헤더 1:1 정합성 하드 게이트 정식 확정
+source_doc: docs/requirements/12-okf-4pillar-closedloop-and-dual-layer.md

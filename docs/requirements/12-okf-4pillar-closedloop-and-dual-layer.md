@@ -45,7 +45,7 @@
 | **12.3** | Standalone 인간 인증 · Pluggable 게이트 정책 · 코어 순결성 | [REQ-AGNT-014: Standalone 기본(TTY/Git 서명) + Pluggable 게이트 정책 인간 서명 검증](#req-agnt-014), [REQ-AGNT-015: 미서명 상태 전이 및 MCP 직접 SSOT 변경 403 하드웨어 잠금](#req-agnt-015), [REQ-AGNT-016: 코어 소스코드 내 특정 외부 웹 앱 종속 하드코딩 숙청 및 CI 순결성 게이트](#req-agnt-016) | `403 HUMAN_SIGNATURE_REQUIRED` + 코어 오염 0건 |
 | **12.4** | 작업 완료 후 Surgical 업서트(`--evidence-only`/`409`/3-Track) & 교체형 내보내기 | [REQ-TRAC-021: 작업 완료 후 OKF 4축 Surgical 원자 업서트, 3-Track 및 개정 Diff 기록](#req-trac-021), [REQ-DLVR-009: 교체형 추적표 내보내기 템플릿 엔진 및 비코드·제외 경로 허수 차단](#req-dlvr-009) | Layer 1 바이트 보존 + `409 STALE_EVIDENCE` |
 | **12.5** | 엣지케이스·직렬 해피패스 실존 테스트 코드 검증 | [REQ-VRFY-004: 도메인 엣지케이스 + 직렬 해피패스 E2E 실존 테스트 코드·증적 게이트](#req-vrfy-004), [REQ-VRFY-005: 상투어 문자열 TC 및 빈·제외경로 code_refs 완료 위장 Gate FAIL 강제](#req-vrfy-005) | 실심볼·실실행 증적 필수 |
-| **12.6** | 사람도 읽고 에이전트도 코딩하는 2층 서술 표준 & 순수 ASCII 앵커 | [REQ-DCMP-005: decompose.ts 50~150자 단문 제한 폐지 및 사람용 서사 필수 생성](#req-dcmp-005), [REQ-DCMP-006: ID: 한글 기능명 병기 링크 규칙 및 암호 단독 링크 금지 강제](#req-dcmp-006), [REQ-PDET-013: matrix.ts 업무 여정 단위 2층 서술 컴파일러, 순수 ASCII H3 앵커 및 표준 GFM details 분리](#req-pdet-013), [REQ-PDET-014: fugue audit 사람 가독성·H3 앵커 린터 및 Opt-in Gate FAIL](#req-pdet-014) | 가독성·앵커 린트 PASS |
+| **12.6** | 사람도 읽고 에이전트도 코딩하는 2층 서술 표준 & 순수 ASCII 앵커 & UI 헤더 정합성 | [REQ-DCMP-005: decompose.ts 50~150자 단문 제한 폐지 및 사람용 서사 필수 생성](#req-dcmp-005), [REQ-DCMP-006: ID: 한글 기능명 병기 링크 규칙 및 암호 단독 링크 금지 강제](#req-dcmp-006), [REQ-PDET-013: matrix.ts 업무 여정 단위 2층 서술 컴파일러, 순수 ASCII H3 앵커 및 표준 GFM details 분리](#req-pdet-013), [REQ-PDET-014: fugue audit 사람 가독성·H3 앵커 린터 및 Opt-in Gate FAIL](#req-pdet-014), [REQ-PDET-015: fugue audit R6 화면 정의서·요구사항 제목 ↔ 실제 UI 헤더 1:1 정합성 하드 게이트](#req-pdet-015) | 가독성·앵커·UI 정합성 PASS |
 
 ---
 
@@ -530,7 +530,7 @@
 
 - **무슨 기능인가 (기획 배경 & 사용자 시나리오)**:  
   아무리 좋은 2층 서술 표준과 H3 앵커 규격을 정해 놓아도 자동 검사기가 없으면 몇 주 안에 다시 "에이전트 전용 암호문 표"와 깨진 한글 앵커로 퇴행합니다. `fugue audit`에 100% 무-LLM **사람 가독성 및 H3 앵커 린터**를 내장해, `.fugue/config.yaml`에 `okf.enabled: true`가 설정된 저장소에서 ① `무슨 기능인가` 평문 누락, ② 암호 단독 링크, ③ 평면 벽돌 표, ④ 비-ASCII H3 헤딩이 감지되면 즉시 `Gate: FAIL`로 차단하고, `okf:`가 없는 기존 36개 레거시 리포에는 `v0.10.0` 동작을 그대로 유지합니다.
-- **연결 구조**: 생성 기준 [REQ-DCMP-005: decompose.ts 50~150자 단문 제한 폐지 및 사람용 서사 필수 생성](#req-dcmp-005) + [REQ-DCMP-006: ID: 한글 기능명 병기 링크 규칙 및 암호 단독 링크 금지 강제](#req-dcmp-006) + [REQ-PDET-013: matrix.ts 업무 여정 단위 2층 서술 컴파일러, 순수 ASCII H3 앵커 및 표준 GFM details 분리](#req-pdet-013)
+- **연결 구조**: 생성 기준 [REQ-DCMP-005: decompose.ts 50~150자 단문 제한 폐지 및 사람용 서사 필수 생성](#req-dcmp-005) + [REQ-DCMP-006: ID: 한글 기능명 병기 링크 규칙 및 암호 단독 링크 금지 강제](#req-dcmp-006) + [REQ-PDET-013: matrix.ts 업무 여정 단위 2층 서술 컴파일러, 순수 ASCII H3 앵커 및 표준 GFM details 분리](#req-pdet-013) → UI 헤더 1:1 정합성 확장 [REQ-PDET-015: fugue audit R6 화면 정의서·요구사항 제목 ↔ 실제 UI 헤더 1:1 정합성 하드 게이트](#req-pdet-015)
 - **수용 기준 (Acceptance)**:
   1. `fugue audit`가 OKF 4대 정본(`REQ · PG · SCR · TC`) 및 `MATRIX.md`/`master-rtm.md`를 대상으로 다음 가독성·앵커 규칙을 100% 무-LLM 결정론적 정적 분석으로 검사한다:
      - **규칙 R1 (`MISSING_HUMAN_NARRATIVE`)**: 각 엔티티 첫 문단에 `무슨 기능인가` 평문 2~3문장(최소 문장 수·비코드 자연어 비율 충족)이 누락되면 `FAIL`.
@@ -554,5 +554,35 @@
   - `R3`: 연속 마크다운 테이블 데이터 행 `> 25` AND 직전 `##`/`###` 섹션 내 평문 업무 흐름 요약 문단 부재 여부 검사.
   - `R4`: `<details>` 외부 상단 서사 문단 내 `:\d+-\d+` 또는 `src/.*\.(ts|tsx|py)#` 직접 노출 검사.
   - `R5`: 엔티티 H3 헤딩 라인이 `^### (?:REQ|PG|SCR|TC|POL)-[A-Z0-9-]+$`를 정확히 충족하고 바로 다음 비어있지 않은 줄이 `^\*\*.+\*\*$`인지 검사.
+
+</details>
+
+---
+
+### REQ-PDET-015
+**`fugue audit` R6 화면 정의서(`SCR-*`)·요구사항(`REQ-*`) 제목 ↔ 실제 UI 헤더(`data-fugue-scr`) 1:1 정합성 하드 게이트 (`okf.enabled` Opt-in)**
+
+- **무슨 기능인가 (기획 배경 & 사용자 시나리오)**:  
+  화면 정의서(`SCR-*`)와 요구사항(`REQ-*`)의 사람용 제목이 실제 UI 화면 헤더와 다르게 적히거나, 제목에 개발자 은어(`YAML`, `SQLite`, `postMessage`, HTTP 상태코드 등)가 그대로 남아 있으면 기획자·대표·운영자가 문서와 실제 화면을 즉각 매칭할 수 없습니다. `fugue audit` 가독성 린터에 100% 무-LLM 결정론적 규칙 **R6 (`UI_HEADING_MISMATCH`)**를 추가하여 UI 소스 코드의 `data-fugue-scr` / `data-fugue-heading` 헤더와 화면 정의서 제목을 1:1 검증하고, `REQ-*`의 최상위 화면명 접두사(`[TopHeader]`) 및 개발자 은어 차단을 강제하되 기존 레거시 저장소에는 `okf.enabled` Opt-in 하위호환을 100% 유지합니다.
+- **연결 구조**: 가독성·앵커 기반 [REQ-PDET-014: fugue audit 사람 가독성·H3 앵커 린터 및 Opt-in Gate FAIL](#req-pdet-014)
+- **수용 기준 (Acceptance)**:
+  1. `.fugue/config.yaml`의 `okf` 섹션에 `ui_heading_parity?: boolean`, `allowed_req_prefixes?: string[]`, `forbidden_title_patterns?: string[]` 선택 필드를 지원한다.
+  2. **R6-A (`SCR-*` UI 헤더 1:1 일치)**: `config.scan` 범위 내 UI 소스 파일(`.tsx`, `.jsx`, `.html`, `.vue`, `.svelte`)에서 `data-fugue-scr="SCR-..."` 바인딩과 `data-fugue-heading`(우선) 또는 태그 내부 텍스트를 추출해 화면 정의서 제목(전체 또는 `›` 리프 제목)과 일치 여부를 검증한다(`<details>` 내부 `status: PLANNED` / `status: V2` / `ui_binding: virtual` 시 바인딩 누락 면제).
+  3. **R6-B (`REQ-*` 최상위 화면명 접두사 & 개발자 은어 차단)**: `okf.ui_heading_parity: true`일 때 `SCR-*`·`REQ-*` Layer 1 볼드 제목의 개발자 은어 및 `forbidden_title_patterns` 노출을 `R6 FAIL`로 차단하고, `REQ-*` 제목이 `^[TopHeader] ...` 형식으로 유효한 `SCR-*` 최상위 화면명 또는 `allowed_req_prefixes`에 속하지 않으면 `R6 FAIL`을 반환한다.
+  4. **Opt-in 하위호환**: `okf.enabled !== true`이면 `R1~R6` 전부 비활성화되며, `okf.enabled === true`라도 `okf.ui_heading_parity !== true`이고 코드에 `data-fugue-scr` 바인딩이 0건이면 `R6 = 0`으로 기존 테스트 무회귀를 보장한다.
+
+<details>
+<summary>에이전트·개발자 정밀 계약 (R6 설정 스키마 · 코드 바인딩 규약)</summary>
+
+- **대상 영역**: `src/core/schema-v3.ts`, `src/core/project.ts`, `src/core/readability-linter.ts`, `src/commands/audit.ts`
+- **`.fugue/config.yaml` `okf` 확장**:
+  ```yaml
+  okf:
+    enabled: true
+    ui_heading_parity: true
+    allowed_req_prefixes: ["공통", "인증"]
+    forbidden_title_patterns: []
+  ```
+- **규칙 코드**: `R6` (`UI_HEADING_MISMATCH`, `severity: 'FAIL'`)
 
 </details>

@@ -1,5 +1,6 @@
 /**
- * Deterministic Zero-LLM Human Readability & Pure ASCII H3 Anchor Linter (REQ-PDET-014).
+ * Deterministic Zero-LLM Human Readability, Pure ASCII H3 Anchor & UI Heading Parity Linter
+ * (REQ-PDET-014, REQ-PDET-015).
  *
  * Rules:
  *  - R1 (MISSING_HUMAN_NARRATIVE / LAYER1_RAW_DUMP):
@@ -13,6 +14,11 @@
  *      Source code path / `:L123` / `file.ts#sym` / `:10-20` exposed in Layer 1 outside `<details>`.
  *  - R5 (NON_ASCII_H3_ANCHOR):
  *      Entity H3 heading violates pure ASCII `### <ENTITY-ID>` OR omits `**<Title>**` on next non-empty line.
+ *  - R6 (UI_HEADING_MISMATCH):
+ *      R6-A: Screen spec (`SCR-*`) bold title (full or `›` leaf) matches actual UI `data-fugue-scr`
+ *            / `data-fugue-heading` (or element inner text) 1:1.
+ *      R6-B: When `okf.ui_heading_parity: true`, blocks developer jargon in `SCR-*`/`REQ-*` Layer 1
+ *            bold titles and enforces `[TopHeader] ...` prefix on `REQ-*` titles.
  */
 
 import fs from 'node:fs';
@@ -23,8 +29,9 @@ import {
   type FugueConfig,
 } from './project.js';
 import { collectMarkdownFiles } from './okf-graph.js';
+import { minimatch } from '../utils/glob.js';
 
-export type ReadabilityRuleId = 'R1' | 'R2' | 'R3' | 'R4' | 'R5';
+export type ReadabilityRuleId = 'R1' | 'R2' | 'R3' | 'R4' | 'R5' | 'R6';
 
 export interface ReadabilityViolation {
   file: string;
@@ -35,7 +42,8 @@ export interface ReadabilityViolation {
     | 'BARE_ID_LINK'
     | 'FLAT_BRICK_TABLE'
     | 'UNSEPARATED_MACHINE_META'
-    | 'NON_ASCII_H3_ANCHOR';
+    | 'NON_ASCII_H3_ANCHOR'
+    | 'UI_HEADING_MISMATCH';
   severity: 'FAIL' | 'WARN';
   message: string;
   guide: string;
@@ -47,6 +55,12 @@ export interface ReadabilityLintResult {
   counts: Record<ReadabilityRuleId, number>;
   passed: boolean;
   blocking_count: number;
+}
+
+export interface UiHeadingBinding {
+  file: string;
+  line: number;
+  heading: string;
 }
 
 const ENTITY_H3_ANY_RE = /^###\s+.*((?:REQ|PG|SCR|TC|POL)-[A-Z0-9-]+).*$/;
@@ -361,8 +375,497 @@ export function lintMarkdownReadability(
   return violations;
 }
 
+const UI_SOURCE_EXTENSIONS = new Set(['.tsx', '.jsx', '.html', '.vue', '.svelte']);
+const FAST_PRUNE_DIRS = new Set(['.git', 'node_modules', '.fugue', 'dist', 'build', '.venv', 'venv', '__pycache__', '.next']);
+const SCR_ATTR_RE =
+  /\bdata-fugue-scr\s*=\s*(?:"(SCR-[A-Z0-9-]+)"|'(SCR-[A-Z0-9-]+)'|\{\s*['"`](SCR-[A-Z0-9-]+)['"`]\s*\})/g;
+const HEADING_ATTR_RE =
+  /\bdata-fugue-heading\s*=\s*(?:"([^"]*)"|'([^']*)'|\{\s*['"`]([^'"`]*)['"`]\s*\})/;
+const DEV_JARGON_RE =
+  /(?:\b(?:Zone\s*\d+|YAML|yaml|SQLite|sqlite|DDL|RBAC|WIP|postMessage|iframe|Action\s*SSOT|[A-Za-z0-9_-]+\.(?:yaml|yml|json|sql|ts|tsx)|40[1349]|422|500)\b|\b(?:SBX-[A-Z0-9*]+|TMP-\*|UNK-\*))/;
+
+function matchesGlobWithLeadingWildcard(relPath: string, glob: string): boolean {
+  const g = glob.trim();
+  if (!g) return false;
+  if (minimatch(relPath, g)) return true;
+  if (g.startsWith('**/') && minimatch(relPath, g.slice(3))) return true;
+  return false;
+}
+
+function shouldIncludeUiFile(relPath: string, config: FugueConfig): boolean {
+  const ext = path.extname(relPath).toLowerCase();
+  if (!UI_SOURCE_EXTENSIONS.has(ext)) return false;
+
+  const excludes = config.scan?.exclude ?? [];
+  for (const g of excludes) {
+    if (matchesGlobWithLeadingWildcard(relPath, g)) return false;
+  }
+
+  const includes = config.scan?.include ?? [];
+  if (includes.length === 0) return true;
+
+  if (includes.some((g) => matchesGlobWithLeadingWildcard(relPath, g))) {
+    return true;
+  }
+
+  // If scan.include consists purely of generic wildcard extension globs (e.g. default config `**/*.ts`, `**/*.tsx`)
+  // without directory restrictions, allow .html/.vue/.svelte UI template files as well.
+  const allGenericExtGlobs = includes.every((g) => /^\*\*\/\*\.[^/]+$/.test(g.trim()));
+  return allGenericExtGlobs;
+}
+
+function countLineNumber(content: string, offset: number): number {
+  let line = 1;
+  for (let i = 0; i < offset && i < content.length; i++) {
+    if (content.charCodeAt(i) === 10) line++;
+  }
+  return line;
+}
+
+function findEnclosingOpeningTagStart(content: string, attrOffset: number): number {
+  let braceDepth = 0;
+  let quote: string | null = null;
+  for (let i = attrOffset - 1; i >= 0; i--) {
+    const ch = content[i];
+    if (quote) {
+      if (ch === quote && content[i - 1] !== '\\') quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === '`') {
+      quote = ch;
+      continue;
+    }
+    if (ch === '}') {
+      braceDepth++;
+      continue;
+    }
+    if (ch === '{') {
+      if (braceDepth > 0) braceDepth--;
+      continue;
+    }
+    if (braceDepth === 0 && ch === '<') {
+      return i;
+    }
+  }
+  return -1;
+}
+
+function findOpeningTagEnd(content: string, tagStart: number): number {
+  let braceDepth = 0;
+  let quote: string | null = null;
+  for (let i = tagStart + 1; i < content.length; i++) {
+    const ch = content[i];
+    if (quote) {
+      if (ch === quote && content[i - 1] !== '\\') quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === '`') {
+      quote = ch;
+      continue;
+    }
+    if (ch === '{') {
+      braceDepth++;
+      continue;
+    }
+    if (ch === '}') {
+      if (braceDepth > 0) braceDepth--;
+      continue;
+    }
+    if (braceDepth === 0 && ch === '>') {
+      return i;
+    }
+  }
+  return -1;
+}
+
+function stripJsxBracesAndTags(rawInner: string): string {
+  // Remove balanced `{...}` JSX expressions first
+  let out = '';
+  let braceDepth = 0;
+  let quote: string | null = null;
+  for (let i = 0; i < rawInner.length; i++) {
+    const ch = rawInner[i];
+    if (braceDepth > 0) {
+      if (quote) {
+        if (ch === quote && rawInner[i - 1] !== '\\') quote = null;
+      } else if (ch === '"' || ch === "'" || ch === '`') {
+        quote = ch;
+      } else if (ch === '{') {
+        braceDepth++;
+      } else if (ch === '}') {
+        braceDepth--;
+      }
+      continue;
+    }
+    if (ch === '{') {
+      braceDepth = 1;
+      continue;
+    }
+    out += ch;
+  }
+  // Remove nested HTML/JSX tags and normalize whitespace
+  return out.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function findMatchingClosingTagStart(content: string, afterOpenTag: number, tagName: string): number {
+  const escaped = tagName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const tokenRe = new RegExp(`<(\\/?)${escaped}(?=[\\s/>])[^>]*>`, 'gi');
+  tokenRe.lastIndex = afterOpenTag;
+  let depth = 1;
+  let m: RegExpExecArray | null;
+  while ((m = tokenRe.exec(content)) !== null) {
+    const isClose = m[1] === '/';
+    const isSelfClose = !isClose && /\/\s*>$/.test(m[0]);
+    if (isSelfClose) continue;
+    if (isClose) {
+      depth--;
+      if (depth === 0) return m.index;
+    } else {
+      depth++;
+    }
+  }
+  return -1;
+}
+
 /**
- * Run readability + ASCII H3 anchor linter across OKF specs/ and MATRIX.md.
+ * Extract `data-fugue-scr` and resolved UI heading bindings from UI source content.
+ */
+export function extractUiHeadingBindingsFromContent(
+  relFile: string,
+  content: string,
+): Array<{ scrId: string; binding: UiHeadingBinding }> {
+  const results: Array<{ scrId: string; binding: UiHeadingBinding }> = [];
+  SCR_ATTR_RE.lastIndex = 0;
+  let m: RegExpExecArray | null;
+
+  while ((m = SCR_ATTR_RE.exec(content)) !== null) {
+    const scrId = (m[1] ?? m[2] ?? m[3] ?? '').trim().toUpperCase();
+    if (!scrId) continue;
+
+    const line = countLineNumber(content, m.index);
+    const tagStart = findEnclosingOpeningTagStart(content, m.index);
+    if (tagStart < 0) continue;
+    const tagEnd = findOpeningTagEnd(content, tagStart);
+    if (tagEnd < 0) continue;
+
+    const openTagText = content.slice(tagStart, tagEnd + 1);
+    const tagNameMatch = openTagText.match(/^<([A-Za-z][A-Za-z0-9._:-]*)/);
+    const tagName = tagNameMatch ? tagNameMatch[1] : '';
+
+    // Priority 1: explicit `data-fugue-heading` attribute on same opening tag
+    let heading = '';
+    const headingMatch = openTagText.match(HEADING_ATTR_RE);
+    if (headingMatch) {
+      heading = (headingMatch[1] ?? headingMatch[2] ?? headingMatch[3] ?? '').trim();
+    } else if (tagName && !/\/\s*>$/.test(openTagText)) {
+      // Priority 2: inner text before matching closing tag, stripping nested tags and `{...}` expressions
+      const closeStart = findMatchingClosingTagStart(content, tagEnd + 1, tagName);
+      if (closeStart > tagEnd) {
+        heading = stripJsxBracesAndTags(content.slice(tagEnd + 1, closeStart));
+      }
+    }
+
+    results.push({
+      scrId,
+      binding: {
+        file: relFile,
+        line,
+        heading,
+      },
+    });
+  }
+
+  return results;
+}
+
+/**
+ * Scan projectRoot for UI source files containing `data-fugue-scr` attributes.
+ */
+export function scanUiHeadingBindings(
+  projectRoot: string,
+  config: FugueConfig,
+): Map<string, UiHeadingBinding[]> {
+  const bindings = new Map<string, UiHeadingBinding[]>();
+
+  function walk(dir: string): void {
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (entry.isDirectory()) {
+        if (FAST_PRUNE_DIRS.has(entry.name)) continue;
+        const relDir = toPosix(path.relative(projectRoot, path.join(dir, entry.name)));
+        const excludes = config.scan?.exclude ?? [];
+        if (excludes.some((g) => matchesGlobWithLeadingWildcard(`${relDir}/x`, g))) continue;
+        walk(path.join(dir, entry.name));
+      } else if (entry.isFile()) {
+        const absFile = path.join(dir, entry.name);
+        const relFile = toPosix(path.relative(projectRoot, absFile));
+        if (!shouldIncludeUiFile(relFile, config)) continue;
+        let content: string;
+        try {
+          content = fs.readFileSync(absFile, 'utf-8');
+        } catch {
+          continue;
+        }
+        if (!content.includes('data-fugue-scr')) continue;
+        for (const { scrId, binding } of extractUiHeadingBindingsFromContent(relFile, content)) {
+          if (!bindings.has(scrId)) bindings.set(scrId, []);
+          bindings.get(scrId)!.push(binding);
+        }
+      }
+    }
+  }
+
+  walk(projectRoot);
+  return bindings;
+}
+
+interface ParsedR6Entity {
+  id: string;
+  pillar: 'SCR' | 'REQ';
+  file: string;
+  line: number;
+  specTitle: string;
+  exemptFromUiBinding: boolean;
+}
+
+function extractR6SpecEntities(relFile: string, content: string): ParsedR6Entity[] {
+  const entities: ParsedR6Entity[] = [];
+  const lines = content.replace(/\r\n/g, '\n').split('\n');
+  let inDetails = false;
+  let inFence = false;
+  let fenceChar = '';
+
+  let startIdx = 0;
+  if (lines[0] === '---') {
+    for (let i = 1; i < lines.length; i++) {
+      if (lines[i] === '---') {
+        startIdx = i + 1;
+        break;
+      }
+    }
+  }
+
+  interface PendingSection {
+    id: string;
+    pillar: 'SCR' | 'REQ';
+    line: number;
+    specTitle: string;
+    sectionStartIdx: number;
+  }
+  const sections: PendingSection[] = [];
+
+  for (let i = startIdx; i < lines.length; i++) {
+    const line = lines[i];
+    if (/<details\b/i.test(line)) {
+      inDetails = true;
+      continue;
+    }
+    if (/<\/details>/i.test(line)) {
+      inDetails = false;
+      continue;
+    }
+    const fm = line.match(/^\s*(`{3,}|~{3,})/);
+    if (fm) {
+      const ch = fm[1][0];
+      if (!inFence) {
+        inFence = true;
+        fenceChar = ch;
+      } else if (ch === fenceChar) {
+        inFence = false;
+        fenceChar = '';
+      }
+      continue;
+    }
+    if (inFence || inDetails) continue;
+
+    const h3 = line.match(/^###\s+((?:SCR|REQ)-[A-Z0-9-]+)\s*$/);
+    if (!h3) continue;
+    const id = h3[1];
+    const pillar = id.startsWith('SCR-') ? 'SCR' : 'REQ';
+
+    let specTitle = '';
+    let titleLine = i + 1;
+    for (let j = i + 1; j < Math.min(lines.length, i + 5); j++) {
+      const t = lines[j].trim();
+      if (!t) continue;
+      const bold = t.match(/^\*\*(.+?)\*\*$/);
+      if (bold) {
+        specTitle = bold[1].trim();
+        titleLine = j + 1;
+      }
+      break;
+    }
+    if (specTitle) {
+      sections.push({ id, pillar, line: titleLine, specTitle, sectionStartIdx: i });
+    }
+  }
+
+  for (let s = 0; s < sections.length; s++) {
+    const cur = sections[s];
+    const nextStart = s + 1 < sections.length ? sections[s + 1].sectionStartIdx : lines.length;
+    const sectionText = lines.slice(cur.sectionStartIdx, nextStart).join('\n');
+
+    let exempt = false;
+    const detailsMatches = sectionText.match(/<details\b[^>]*>[\s\S]*?<\/details>/gi) ?? [];
+    for (const d of detailsMatches) {
+      if (
+        /(?:\*\*status\*\*|`status`|\bstatus)\s*:\s*`?(?:PLANNED|V2)`?/i.test(d) ||
+        /(?:\*\*ui_binding\*\*|`ui_binding`|\bui_binding)\s*:\s*`?virtual`?/i.test(d)
+      ) {
+        exempt = true;
+        break;
+      }
+    }
+
+    entities.push({
+      id: cur.id,
+      pillar: cur.pillar,
+      file: relFile,
+      line: cur.line,
+      specTitle: cur.specTitle,
+      exemptFromUiBinding: exempt,
+    });
+  }
+
+  return entities;
+}
+
+function findForbiddenTitleMatch(title: string, extraPatterns?: string[]): string | null {
+  const builtin = title.match(DEV_JARGON_RE);
+  if (builtin) return builtin[0];
+
+  for (const pat of extraPatterns ?? []) {
+    const p = pat.trim();
+    if (!p) continue;
+    try {
+      const re = new RegExp(p, 'i');
+      const m = title.match(re);
+      if (m) return m[0];
+    } catch {
+      if (title.toLowerCase().includes(p.toLowerCase())) return p;
+    }
+  }
+  return null;
+}
+
+function runR6UiHeadingParityCheck(
+  projectRoot: string,
+  files: string[],
+  config: FugueConfig,
+): ReadabilityViolation[] {
+  const strictParity = config.okf?.ui_heading_parity === true;
+  const codeBindings = scanUiHeadingBindings(projectRoot, config);
+
+  // Zero-regression guard: when ui_heading_parity is not enabled and code has 0 data-fugue-scr attributes, skip R6.
+  if (!strictParity && codeBindings.size === 0) {
+    return [];
+  }
+
+  const allEntities: ParsedR6Entity[] = [];
+  for (const absFile of files) {
+    const relFile = toPosix(path.relative(projectRoot, absFile));
+    const content = fs.readFileSync(absFile, 'utf-8');
+    allEntities.push(...extractR6SpecEntities(relFile, content));
+  }
+
+  const violations: ReadabilityViolation[] = [];
+  const allScrTopHeaders = new Set<string>();
+
+  // R6-A: SCR-* code binding & heading 1:1 parity
+  const scrEntities = allEntities.filter((e) => e.pillar === 'SCR');
+  for (const scr of scrEntities) {
+    const parts = scr.specTitle
+      .split('›')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const topHeader = parts[0] ?? scr.specTitle;
+    const leafTitle = parts[parts.length - 1] ?? scr.specTitle;
+    if (topHeader) allScrTopHeaders.add(topHeader);
+
+    const bindings = codeBindings.get(scr.id) ?? [];
+    if (bindings.length === 0) {
+      if (strictParity && !scr.exemptFromUiBinding) {
+        violations.push({
+          file: scr.file,
+          line: scr.line,
+          rule: 'R6',
+          code: 'UI_HEADING_MISMATCH',
+          severity: 'FAIL',
+          message: `${scr.id}: UI 소스 코드에 data-fugue-scr="${scr.id}" 바인딩이 없습니다`,
+          guide: `Add data-fugue-scr="${scr.id}" (and optional data-fugue-heading="${leafTitle}") to the UI header element, or mark status: PLANNED / V2 / ui_binding: virtual inside <details>.`,
+        });
+      }
+    } else {
+      const matched = bindings.some(
+        (b) => b.heading === scr.specTitle || b.heading === leafTitle,
+      );
+      if (!matched) {
+        const foundHeadings = bindings.map((b) => b.heading || '(empty)').join(', ');
+        violations.push({
+          file: scr.file,
+          line: scr.line,
+          rule: 'R6',
+          code: 'UI_HEADING_MISMATCH',
+          severity: 'FAIL',
+          message: `${scr.id}: 화면정의서 제목 "${scr.specTitle}"(리프 "${leafTitle}")이 실제 UI 헤더 "${foundHeadings}"와 일치하지 않습니다`,
+          guide: `Align screen spec bold title "${scr.specTitle}" with UI header (${bindings.map((b) => `${b.file}:${b.line}`).join(', ')}).`,
+        });
+      }
+    }
+  }
+
+  // R6-B: Developer jargon block on SCR-* & REQ-* bold titles + REQ-* [TopHeader] prefix check (strictParity only)
+  if (strictParity) {
+    const validTopHeaders = new Set<string>([
+      ...allScrTopHeaders,
+      ...(config.okf?.allowed_req_prefixes ?? []).map((p) => p.trim()).filter(Boolean),
+    ]);
+    const extraForbidden = config.okf?.forbidden_title_patterns ?? [];
+
+    for (const entity of allEntities) {
+      const jargonHit = findForbiddenTitleMatch(entity.specTitle, extraForbidden);
+      if (jargonHit) {
+        violations.push({
+          file: entity.file,
+          line: entity.line,
+          rule: 'R6',
+          code: 'UI_HEADING_MISMATCH',
+          severity: 'FAIL',
+          message: `${entity.id}: Layer 1 볼드 제목 "${entity.specTitle}"에 개발자 은어/금지 패턴("${jargonHit}")이 포함되어 있습니다`,
+          guide: 'Replace technical jargon in Layer 1 bold title with plain user-facing UI terminology and move technical terms into Layer 2 (<details>).',
+        });
+      }
+    }
+
+    const reqEntities = allEntities.filter((e) => e.pillar === 'REQ');
+    const allowedListText = [...validTopHeaders].sort().join(', ') || '(none)';
+    for (const req of reqEntities) {
+      const prefixMatch = req.specTitle.match(/^\[([^\]]+)\]\s+.+/);
+      const capturedPrefix = prefixMatch ? prefixMatch[1].trim() : null;
+      if (!capturedPrefix || !validTopHeaders.has(capturedPrefix)) {
+        violations.push({
+          file: req.file,
+          line: req.line,
+          rule: 'R6',
+          code: 'UI_HEADING_MISMATCH',
+          severity: 'FAIL',
+          message: `${req.id}: 요구사항 제목 "${req.specTitle}"이 유효한 최상위 화면명 접두사([TopHeader] ...)와 일치하지 않습니다 (허용 목록: ${allowedListText})`,
+          guide: `Prefix REQ bold title with one of [${allowedListText}], e.g. **[<TopHeader>] 기능명**.`,
+        });
+      }
+    }
+  }
+
+  return violations;
+}
+
+/**
+ * Run readability + ASCII H3 anchor + R6 UI heading parity linter across OKF specs/ and MATRIX.md.
  */
 export function runReadabilityLint(
   fuguePath: string,
@@ -393,12 +896,18 @@ export function runReadabilityLint(
     violations.push(...lintMarkdownReadability(relFile, content, opts));
   }
 
+  // R6 (UI_HEADING_MISMATCH): opt-in when okf.enabled === true or okf.ui_heading_parity === true
+  if (config.okf?.enabled === true || config.okf?.ui_heading_parity === true) {
+    violations.push(...runR6UiHeadingParityCheck(projectRoot, files, config));
+  }
+
   const counts: Record<ReadabilityRuleId, number> = {
     R1: 0,
     R2: 0,
     R3: 0,
     R4: 0,
     R5: 0,
+    R6: 0,
   };
   for (const v of violations) {
     counts[v.rule]++;

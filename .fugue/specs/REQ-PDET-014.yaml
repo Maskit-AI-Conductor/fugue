@@ -10,6 +10,7 @@ description: |-
   - R1(MISSING_HUMAN_NARRATIVE: 엔티티 첫 문단에 무슨 기능인가 2~3문장 평문 누락), R2(BARE_ID_LINK: [REQ/PG/SCR/TC/POL-...] ID 단독 암호 링크), R3(FLAT_BRICK_TABLE: 업무 여정 요약 없이 25행 초과 평면 벽돌 표), R4(UNSEPARATED_MACHINE_META: Layer 1 상단에 file:line 등 기계 메타 직접 노출), R5(NON_ASCII_H3_ANCHOR: 엔티티 H3 헤딩이 순수 ASCII `### <ENTITY-ID>` + 바로 다음 줄 `**<한글 제목>**` 규격에서 이탈)를 정확히 탐지한다.
   - Opt-in 하위호환: 본 가독성(R1~R4) 및 H3 앵커(R5) 하드 게이트는 .fugue/config.yaml의 okf.enabled: true일 때만 활성화되며, okf: 섹션이 없는 기존 36개 .fugue 리포(kstage, g2b-monitor, maskit 등)는 v0.10.0 동작을 100% 유지한다.
   - 위반 항목마다 파일 경로, 줄 번호, 규칙 코드(R1~R5), 수정 가이드를 출력하며, okf.enabled: true 저장소에서 fugue audit --gate 실행 시 R1~R3·R5 위반이 1건이라도 발견되면 Gate FAIL을 반환한다(--readability-warn-only 사용 시 감사 리포트에 예외 명시).
+  - 화면 정의서(SCR-*)·REQ-* 제목 ↔ 실제 UI 헤더(data-fugue-scr) 1:1 정합성 및 개발자 은어 차단 규칙 R6(UI_HEADING_MISMATCH)는 후속 요구사항 REQ-PDET-015와 연계해 동일 린터 엔진에서 통합 실행한다.
 
   배경: 2026-12-13 Phase 0 최종 확정 — 순수 ASCII H3 앵커 린트(R5) 및 36개 레거시 Opt-in 하위호환 명문화.
   Domain: PDET (점진적 상세화·감리)

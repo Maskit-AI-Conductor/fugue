@@ -33,10 +33,10 @@ interface AuditResult {
 }
 
 export const auditCommand = new Command('audit')
-  .description('Run audit: check REQ coverage, test gaps, symbol code_refs, readability (R1~R5), and opt-in OKF gates')
+  .description('Run audit: check REQ coverage, test gaps, symbol code_refs, readability (R1~R6), and opt-in OKF gates')
   .option('--quick', 'Quick audit (file-based, no model call)', true)
   .option('--gate', 'Run gate judgment (PASS/CONDITIONAL/FAIL)')
-  .option('--readability', 'Run deterministic human readability & pure ASCII H3 anchor linter (R1~R5)')
+  .option('--readability', 'Run deterministic human readability, pure ASCII H3 anchor & UI heading parity linter (R1~R6)')
   .option('--readability-warn-only', 'Report readability violations as warnings instead of Gate FAIL')
   .option('--json', 'Output audit result as structured JSON')
   .action(
@@ -71,7 +71,7 @@ export const auditCommand = new Command('audit')
             }
             console.log();
             console.log(
-              `  R1:${lint.counts.R1} | R2:${lint.counts.R2} | R3:${lint.counts.R3} | R4:${lint.counts.R4} | R5:${lint.counts.R5}`,
+              `  R1:${lint.counts.R1} | R2:${lint.counts.R2} | R3:${lint.counts.R3} | R4:${lint.counts.R4} | R5:${lint.counts.R5} | R6:${lint.counts.R6}`,
             );
             if (!lint.passed && !opts.readabilityWarnOnly) {
               process.exit(1);
