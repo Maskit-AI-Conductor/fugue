@@ -1,27 +1,48 @@
 id: REQ-VRFY-005
 title: 상투어 문자열 TC 및 빈·제외경로 code_refs 완료 위장 탐지 Gate FAIL 강제 (okf.enabled Opt-in)
 priority: HIGH
-description: |-
+description: >-
   무슨 기능인가 (기획 배경 & 사용자 시나리오):
-  실제 테스트 파일에 존재하지 않는 문자열을 test_refs에 나열하거나 "정상 동작한다 / 권한 유지 / 빈 값 안내" 같은 상투어 3줄을 복붙해 두고, code_refs가 비어 있거나 비코드·제외 폴더 경로만 넣은 채 DONE으로 표기하면 추적성 매트릭스의 신뢰가 무너진다. Fugue 게이트가 이런 상투어 문자열 TC와 빈·제외경로 code_refs 완료 위장을 규칙 기반으로 즉시 탐지해 Gate FAIL로 차단하되, okf: 설정이 없는 기존 36개 레거시 저장소는 v0.10.0 동작을 100% 유지한다.
+
+  실제 테스트 파일에 존재하지 않는 문자열을 test_refs에 나열하거나 "정상 동작한다 / 권한 유지 / 빈 값 안내" 같은 상투어 3줄을 복붙해 두고, code_refs가 비어 있거나 비코드·제외 폴더 경로만
+  넣은 채 DONE으로 표기하면 추적성 매트릭스의 신뢰가 무너진다. Fugue 게이트가 이런 상투어 문자열 TC와 빈·제외경로 code_refs 완료 위장을 규칙 기반으로 즉시 탐지해 Gate FAIL로 차단하되,
+  okf: 설정이 없는 기존 36개 레거시 저장소는 v0.10.0 동작을 100% 유지한다.
+
 
   Acceptance:
-  - status: DONE인 REQ 중 code_refs가 비어 있거나([]) 코어 기본 비코드 경로(.fugue/**, node_modules/**, dist/**, **/*.md) 또는 .fugue/config.yaml에 선언된 scan.exclude / code_ref_validation.exclude_globs·미존재 파일/심볼만 존재하면 FAKE_DONE_NO_CODE_REF 위반으로 Gate FAIL을 강제한다.
-  - test_refs가 실존 테스트 파일/심볼과 매칭되지 않는 순수 문자열이거나, 검증 가능한 Given-When-Then·입력값·기대 상태코드 없이 상투어 3종("정상 동작한다", "권한 유지", "빈 값 안내" 등)만 나열한 경우 BOILERPLATE_OR_PHANTOM_TC 위반으로 Gate FAIL을 강제한다.
+
+  - status: DONE인 REQ 중 code_refs가 비어 있거나([]) 코어 기본 비코드 경로(.fugue/**, node_modules/**, dist/**, **/*.md) 또는
+  .fugue/config.yaml에 선언된 scan.exclude / code_ref_validation.exclude_globs·미존재 파일/심볼만 존재하면 FAKE_DONE_NO_CODE_REF 위반으로
+  Gate FAIL을 강제한다.
+
+  - test_refs가 실존 테스트 파일/심볼과 매칭되지 않는 순수 문자열이거나, 검증 가능한 Given-When-Then·입력값·기대 상태코드 없이 상투어 3종("정상 동작한다", "권한 유지", "빈 값
+  안내" 등)만 나열한 경우 BOILERPLATE_OR_PHANTOM_TC 위반으로 Gate FAIL을 강제한다.
+
   - 프로젝트 내 다수 REQ에 토씨 하나 안 다른 동일 상투어 TC 문구가 반복 복제된 경우 중복 상투어 경보와 함께 게이트를 차단한다.
-  - Opt-in 하위호환: 본 하드 게이트는 .fugue/config.yaml의 okf.enabled: true일 때만 활성화되며, okf: 섹션이 없는 기존 36개 .fugue 리포(kstage, g2b-monitor, maskit 등)는 v0.10.0 동작을 100% 그대로 유지한다.
+
+  - Opt-in 하위호환: 본 하드 게이트는 .fugue/config.yaml의 okf.enabled: true일 때만 활성화되며, okf: 섹션이 없는 기존 36개 .fugue 리포(kstage,
+  g2b-monitor, maskit 등)는 v0.10.0 동작을 100% 그대로 유지한다.
+
   - 위반 리포트에는 위반 REQ ID·오염 유형·해결 조치를 한글 평문과 JSON으로 함께 보고한다.
 
+
   배경: 2026-12-13 Phase 0 최종 확정 — 설정 기반 제외 glob 및 36개 레거시 리포 Opt-in 하위호환 명문화.
+
   Domain: VRFY (검증·회귀)
+
   Reporter: fugue-pm 2026-12-13
-status: CONFIRMED
+status: DONE
 created: '2026-12-13T09:55:00.000Z'
 confirmed_at: '2026-12-13T11:26:00.000Z'
-code_refs: []
-test_refs: []
+code_refs:
+  - src/core/okf-verify.ts#runOkfStrictVerify
+  - src/core/okf-verify.ts#isBoilerplateText
+  - src/commands/verify.ts#verifyCommand
+  - src/commands/audit.ts#auditCommand
+test_refs:
+  - tests/wp2-v011-okf-standalone.test.mjs
 detail_level: 1
-revision: 1
+revision: 2
 history:
   - rev: 1
     at: '2026-12-13T11:26:00.000Z'
@@ -30,4 +51,10 @@ history:
     from: DRAFT
     to: CONFIRMED
     reason: CEO Phase 0~5 마스터 실행 계획 최종 승인 및 okf.enabled Opt-in 하위호환 명문화
+  - rev: 2
+    at: '2026-12-19T01:15:32.908Z'
+    by: fugue-dev
+    field: status
+    from: CONFIRMED
+    to: DONE
 source_doc: docs/requirements/12-okf-4pillar-closedloop-and-dual-layer.md

@@ -1,26 +1,44 @@
 id: REQ-DLVR-009
 title: 교체형 추적표 내보내기 템플릿 엔진(fugue export rtm --template) 및 비코드·제외 경로 허수 차단
 priority: MEDIUM
-description: |-
+description: >-
   무슨 기능인가 (기획 배경 & 사용자 시나리오):
-  요구사항 추적표 내보내기 양식은 1인 프로젝트, 민간 서비스, 공공 발주처마다 요구하는 컬럼 구성이 모두 다르다. 특정 조직의 고정 엑셀 양식을 코어 엔진에 하드코딩하면 다른 프로젝트에 맞지 않고, 내보내기 단계에서 비코드·제외 경로를 거르지 않으면 허수 완료가 그대로 보고서에 실린다. Fugue가 벤더 중립 기본 템플릿(standard-okf-4pillar)을 내장한 교체형 템플릿 엔진(fugue export rtm --template <preset|path>)을 제공하고 비코드·제외 glob 허수 참조를 컴파일 입구에서 차단하게 한다.
+
+  요구사항 추적표 내보내기 양식은 1인 프로젝트, 민간 서비스, 공공 발주처마다 요구하는 컬럼 구성이 모두 다르다. 특정 조직의 고정 엑셀 양식을 코어 엔진에 하드코딩하면 다른 프로젝트에 맞지 않고, 내보내기
+  단계에서 비코드·제외 경로를 거르지 않으면 허수 완료가 그대로 보고서에 실린다. Fugue가 벤더 중립 기본 템플릿(standard-okf-4pillar)을 내장한 교체형 템플릿 엔진(fugue export
+  rtm --template <preset|path>)을 제공하고 비코드·제외 glob 허수 참조를 컴파일 입구에서 차단하게 한다.
+
 
   Acceptance:
+
   - fugue export rtm [--template <preset|path>] [--format md|csv|json] 명령(및 코어 컴파일러)이 100% 무-LLM 교체 가능한 템플릿 엔진으로 동작한다.
-  - 기본 내장 템플릿은 벤더 중립 standard-okf-4pillar(Markdown/CSV/JSON)이며, 프로젝트가 선택 프리셋 또는 .fugue/templates/*.yaml 커스텀 템플릿(예: 조직별 12열 커스텀 양식)을 주입하면 선언된 컬럼 매핑에 따라 4축 정본에서 추적표를 컴파일한다.
-  - code_refs에 코어 기본 비코드 경로(.fugue/**, node_modules/**, dist/**, **/*.md) 또는 .fugue/config.yaml의 scan.exclude / code_ref_validation.exclude_globs, 삭제된 파일, 미존재 심볼이 포함되면 strict 기본 모드에서 컴파일 오류로 차단하고 오염 목록을 보고한다.
-  - 출력 내 연계 엔티티(PG/SCR/TC)는 [ID: 한글 기능명] 형식 또는 명칭 병기 열과 1:1 매칭되며, 미구현·부분구현 항목은 실제 상태(DRAFT/CONFIRMED/IN_PROGRESS/PARTIAL/DONE/DEPRECATED)를 정직하게 출력한다.
+
+  - 기본 내장 템플릿은 벤더 중립 standard-okf-4pillar(Markdown/CSV/JSON)이며, 프로젝트가 선택 프리셋 또는 .fugue/templates/*.yaml 커스텀 템플릿(예: 조직별
+  12열 커스텀 양식)을 주입하면 선언된 컬럼 매핑에 따라 4축 정본에서 추적표를 컴파일한다.
+
+  - code_refs에 코어 기본 비코드 경로(.fugue/**, node_modules/**, dist/**, **/*.md) 또는 .fugue/config.yaml의 scan.exclude /
+  code_ref_validation.exclude_globs, 삭제된 파일, 미존재 심볼이 포함되면 strict 기본 모드에서 컴파일 오류로 차단하고 오염 목록을 보고한다.
+
+  - 출력 내 연계 엔티티(PG/SCR/TC)는 [ID: 한글 기능명] 형식 또는 명칭 병기 열과 1:1 매칭되며, 미구현·부분구현 항목은 실제
+  상태(DRAFT/CONFIRMED/IN_PROGRESS/PARTIAL/DONE/DEPRECATED)를 정직하게 출력한다.
+
 
   배경: 2026-12-13 Phase 0 최종 확정 — 조직별 고정 양식 제거 및 벤더 중립 Pluggable Export Template Engine.
+
   Domain: DLVR (산출물·납품)
+
   Reporter: fugue-pm 2026-12-13
-status: CONFIRMED
+status: DONE
 created: '2026-12-13T09:55:00.000Z'
 confirmed_at: '2026-12-13T11:26:00.000Z'
-code_refs: []
-test_refs: []
+code_refs:
+  - src/core/rtm-export.ts#exportRtm
+  - src/core/rtm-export.ts#loadRtmTemplate
+  - src/commands/export.ts#exportCommand
+test_refs:
+  - tests/wp2-v011-okf-standalone.test.mjs
 detail_level: 1
-revision: 1
+revision: 2
 history:
   - rev: 1
     at: '2026-12-13T11:26:00.000Z'
@@ -29,4 +47,10 @@ history:
     from: DRAFT
     to: CONFIRMED
     reason: CEO Phase 0~5 마스터 실행 계획 최종 승인 및 조직 고유 양식명 중립화
+  - rev: 2
+    at: '2026-12-19T01:15:32.907Z'
+    by: fugue-dev
+    field: status
+    from: CONFIRMED
+    to: DONE
 source_doc: docs/requirements/12-okf-4pillar-closedloop-and-dual-layer.md

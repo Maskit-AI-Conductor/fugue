@@ -1,27 +1,49 @@
 id: REQ-AGNT-014
 title: Standalone 기본(cli-tty/git-signature) + Pluggable 게이트 정책(.fugue/config.yaml) 인간 서명 검증
 priority: HIGH
-description: |-
+description: >-
   무슨 기능인가 (기획 배경 & 사용자 시나리오):
-  1인 개발 레포나 CLI 전용 환경에서는 개발자가 로컬 터미널에서 직접 확인(cli-tty)하거나 Git/GPG/SSH 키 서명(git-signature)을 남기는 것만으로 모든 게이트가 단독 작동해야 하고, 반대로 다단계 결재나 복수 인원 교차서명이 필요한 조직은 별도 설정으로 정책을 확장할 수 있어야 한다. Fugue 코어에 특정 조직의 결재 단계나 직책을 하드코딩하지 않고 0-Config Standalone 기본 인증과 .fugue/config.yaml 기반 Pluggable Gate Policy 검증기를 분리 제공해 어떤 환경에서도 단방향 독립성을 유지한다.
+
+  1인 개발 레포나 CLI 전용 환경에서는 개발자가 로컬 터미널에서 직접 확인(cli-tty)하거나 Git/GPG/SSH 키 서명(git-signature)을 남기는 것만으로 모든 게이트가 단독 작동해야 하고,
+  반대로 다단계 결재나 복수 인원 교차서명이 필요한 조직은 별도 설정으로 정책을 확장할 수 있어야 한다. Fugue 코어에 특정 조직의 결재 단계나 직책을 하드코딩하지 않고 0-Config Standalone 기본
+  인증과 .fugue/config.yaml 기반 Pluggable Gate Policy 검증기를 분리 제공해 어떤 환경에서도 단방향 독립성을 유지한다.
+
 
   Acceptance:
-  - 기본 Standalone 모드(0-Config): .fugue/config.yaml에 governance.gates가 없어도 로컬 터미널 대화형 TTY 승인(cli-tty, isTTY 검증) 또는 Git/GPG/SSH 키 서명(git-signature)만으로 fugue confirm·fugue upsert·fugue gate가 외부 웹 앱 없이 100% 단독 동작한다.
-  - 확장 Pluggable Gate Policy: 프로젝트가 .fugue/config.yaml의 governance.gates[]에 임의의 게이트(gate_id, applies_to, requires_gates?, min_distinct_signers: 1..N, required_roles?: string[], verifier: 'cli-tty' | 'git-signature' | 'external-ed25519-hmac', public_key_env?)를 선언하면 범용 검증기가 이를 집행한다.
-  - 범용 서명 토큰(gate_id, signer_id, signer_role?, channel, signed_at, artifact_sha256, signature)의 암호학적 무결성·대상 해시 일치·필수 역할 충족을 결정론적으로 검증한다.
-  - min_distinct_signers >= 2 게이트에서 동일 signer_id의 중복 서명은 403 DUPLICATE_SIGNER로 거부하며, 선행 게이트(requires_gates) 누락 시 409 PREREQUISITE_GATE_MISSING을 반환한다.
+
+  - 기본 Standalone 모드(0-Config): .fugue/config.yaml에 governance.gates가 없어도 로컬 터미널 대화형 TTY 승인(cli-tty, isTTY 검증) 또는
+  Git/GPG/SSH 키 서명(git-signature)만으로 fugue confirm·fugue upsert·fugue gate가 외부 웹 앱 없이 100% 단독 동작한다.
+
+  - 확장 Pluggable Gate Policy: 프로젝트가 .fugue/config.yaml의 governance.gates[]에 임의의 게이트(gate_id, applies_to,
+  requires_gates?, min_distinct_signers: 1..N, required_roles?: string[], verifier: 'cli-tty' | 'git-signature' |
+  'external-ed25519-hmac', public_key_env?)를 선언하면 범용 검증기가 이를 집행한다.
+
+  - 범용 서명 토큰(gate_id, signer_id, signer_role?, channel, signed_at, artifact_sha256, signature)의 암호학적 무결성·대상 해시 일치·필수 역할
+  충족을 결정론적으로 검증한다.
+
+  - min_distinct_signers >= 2 게이트에서 동일 signer_id의 중복 서명은 403 DUPLICATE_SIGNER로 거부하며, 선행 게이트(requires_gates) 누락 시 409
+  PREREQUISITE_GATE_MISSING을 반환한다.
+
   - 검증 통과된 서명은 변조 감지 해시 체인과 함께 .fugue/signatures/ 원장에 append-only로 기록된다.
 
+
   배경: 2026-12-13 Phase 0 최종 확정 — Standalone 0-Config + Pluggable Gate Policy.
+
   Domain: AGNT (에이전트 거버넌스)
+
   Reporter: fugue-pm 2026-12-13
-status: CONFIRMED
+status: DONE
 created: '2026-12-13T09:55:00.000Z'
 confirmed_at: '2026-12-13T11:26:00.000Z'
-code_refs: []
-test_refs: []
+code_refs:
+  - src/core/attestation.ts#verifyGateAttestations
+  - src/core/attestation.ts#signAttestationEd25519
+  - src/core/attestation.ts#signAttestationHmac
+  - src/core/attestation.ts#appendSignatureLedger
+test_refs:
+  - tests/wp2-v011-okf-standalone.test.mjs
 detail_level: 1
-revision: 1
+revision: 2
 history:
   - rev: 1
     at: '2026-12-13T11:26:00.000Z'
@@ -30,4 +52,10 @@ history:
     from: DRAFT
     to: CONFIRMED
     reason: CEO Phase 0~5 마스터 실행 계획 최종 승인
+  - rev: 2
+    at: '2026-12-19T01:15:32.905Z'
+    by: fugue-dev
+    field: status
+    from: CONFIRMED
+    to: DONE
 source_doc: docs/requirements/12-okf-4pillar-closedloop-and-dual-layer.md

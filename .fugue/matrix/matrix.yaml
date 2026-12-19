@@ -1,0 +1,570 @@
+version: 1
+created: '2026-12-19T01:15:41.926Z'
+entries:
+  REQ-AGNT-001:
+    code_refs: []
+    test_refs: []
+  REQ-AGNT-002:
+    code_refs: []
+    test_refs: []
+  REQ-AGNT-003:
+    code_refs: []
+    test_refs: []
+  REQ-AGNT-004:
+    code_refs: []
+    test_refs: []
+  REQ-AGNT-005:
+    code_refs: []
+    test_refs: []
+  REQ-AGNT-006:
+    code_refs: []
+    test_refs: []
+  REQ-AGNT-007:
+    code_refs: []
+    test_refs: []
+  REQ-AGNT-008:
+    code_refs: []
+    test_refs: []
+  REQ-AGNT-009:
+    code_refs: []
+    test_refs: []
+  REQ-AGNT-010:
+    code_refs: []
+    test_refs: []
+  REQ-AGNT-011:
+    code_refs: []
+    test_refs: []
+  REQ-AGNT-012:
+    code_refs: []
+    test_refs: []
+  REQ-AGNT-013:
+    code_refs: []
+    test_refs: []
+  REQ-AGNT-014:
+    code_refs:
+      - src/core/attestation.ts#verifyGateAttestations
+      - src/core/attestation.ts#signAttestationEd25519
+      - src/core/attestation.ts#signAttestationHmac
+      - src/core/attestation.ts#appendSignatureLedger
+    test_refs:
+      - tests/wp2-v011-okf-standalone.test.mjs
+  REQ-AGNT-015:
+    code_refs:
+      - src/core/attestation.ts#verifyGateAttestations
+      - src/core/attestation.ts#appendSecurityAuditLog
+      - src/mcp/tools.ts#humanSignatureRequiredResult
+    test_refs:
+      - tests/wp2-v011-okf-standalone.test.mjs
+  REQ-AGNT-016:
+    code_refs:
+      - src/core/schema-v3.ts#HUMAN_AUTH_CHANNELS
+      - src/core/project.ts#normalizeTaskData
+      - src/core/harness.ts#compileHarness
+      - src/mcp/tools.ts#humanSignatureRequiredResult
+      - src/mcp/server.ts
+    test_refs:
+      - tests/wp2-v011-okf-standalone.test.mjs
+  REQ-CORE-001:
+    code_refs: []
+    test_refs: []
+  REQ-CORE-002:
+    code_refs: []
+    test_refs: []
+  REQ-CORE-003:
+    code_refs: []
+    test_refs: []
+  REQ-CORE-004:
+    code_refs: []
+    test_refs: []
+  REQ-CORE-005:
+    code_refs: []
+    test_refs: []
+  REQ-CORE-006:
+    code_refs: []
+    test_refs: []
+  REQ-CORE-007:
+    code_refs: []
+    test_refs: []
+  REQ-CORE-008:
+    code_refs:
+      - src/core/schema-v3.ts#OKF_PILLARS
+      - src/core/schema-v3.ts#validateOkfProgramEntity
+      - src/core/project.ts#isOkfEnabled
+      - src/core/project.ts#resolveOkfSpecsDir
+    test_refs:
+      - tests/wp2-v011-okf-standalone.test.mjs
+  REQ-DCMP-001:
+    code_refs: []
+    test_refs: []
+  REQ-DCMP-002:
+    code_refs: []
+    test_refs: []
+  REQ-DCMP-003:
+    code_refs: []
+    test_refs: []
+  REQ-DCMP-004:
+    code_refs: []
+    test_refs: []
+  REQ-DCMP-005:
+    code_refs:
+      - src/prompts/decompose.ts#DECOMPOSE_SYSTEM_PROMPT
+      - src/prompts/decompose.ts#buildDecomposeSystemPrompt
+      - src/core/postprocess.ts#normalizeHumanNarratives
+      - src/commands/plan.ts#planCommand
+    test_refs:
+      - tests/wp2-v011-okf-standalone.test.mjs
+  REQ-DCMP-006:
+    code_refs:
+      - src/core/matrix.ts#formatLabeledEntityLink
+      - src/core/matrix.ts#compileDualLayerMatrixMarkdown
+      - src/prompts/decompose.ts#DECOMPOSE_SYSTEM_PROMPT
+    test_refs:
+      - tests/wp2-v011-okf-standalone.test.mjs
+  REQ-DLVR-001:
+    code_refs: []
+    test_refs: []
+  REQ-DLVR-002:
+    code_refs: []
+    test_refs: []
+  REQ-DLVR-003:
+    code_refs: []
+    test_refs: []
+  REQ-DLVR-004:
+    code_refs: []
+    test_refs: []
+  REQ-DLVR-005:
+    code_refs: []
+    test_refs: []
+  REQ-DLVR-006:
+    code_refs: []
+    test_refs: []
+  REQ-DLVR-007:
+    code_refs: []
+    test_refs: []
+  REQ-DLVR-008:
+    code_refs: []
+    test_refs: []
+  REQ-DLVR-009:
+    code_refs:
+      - src/core/rtm-export.ts#exportRtm
+      - src/core/rtm-export.ts#loadRtmTemplate
+      - src/commands/export.ts#exportCommand
+    test_refs:
+      - tests/wp2-v011-okf-standalone.test.mjs
+  REQ-INFR-001:
+    code_refs: []
+    test_refs: []
+  REQ-INFR-002:
+    code_refs: []
+    test_refs: []
+  REQ-INFR-003:
+    code_refs: []
+    test_refs: []
+  REQ-INFR-004:
+    code_refs: []
+    test_refs: []
+  REQ-INFR-005:
+    code_refs: []
+    test_refs: []
+  REQ-INFR-006:
+    code_refs: []
+    test_refs: []
+  REQ-MODL-001:
+    code_refs: []
+    test_refs: []
+  REQ-MODL-002:
+    code_refs: []
+    test_refs: []
+  REQ-MODL-003:
+    code_refs: []
+    test_refs: []
+  REQ-MODL-004:
+    code_refs: []
+    test_refs: []
+  REQ-MODL-005:
+    code_refs: []
+    test_refs: []
+  REQ-MODL-006:
+    code_refs: []
+    test_refs: []
+  REQ-MODL-007:
+    code_refs: []
+    test_refs: []
+  REQ-MODL-008:
+    code_refs: []
+    test_refs: []
+  REQ-MODL-009:
+    code_refs: []
+    test_refs: []
+  REQ-MODL-010:
+    code_refs: []
+    test_refs: []
+  REQ-MODL-011:
+    code_refs: []
+    test_refs: []
+  REQ-MODL-012:
+    code_refs: []
+    test_refs: []
+  REQ-MODL-013:
+    code_refs: []
+    test_refs: []
+  REQ-MODL-014:
+    code_refs: []
+    test_refs: []
+  REQ-PDET-001:
+    code_refs: []
+    test_refs: []
+  REQ-PDET-002:
+    code_refs: []
+    test_refs: []
+  REQ-PDET-003:
+    code_refs: []
+    test_refs: []
+  REQ-PDET-004:
+    code_refs: []
+    test_refs: []
+  REQ-PDET-005:
+    code_refs: []
+    test_refs: []
+  REQ-PDET-006:
+    code_refs: []
+    test_refs: []
+  REQ-PDET-007:
+    code_refs: []
+    test_refs: []
+  REQ-PDET-008:
+    code_refs: []
+    test_refs: []
+  REQ-PDET-009:
+    code_refs: []
+    test_refs: []
+  REQ-PDET-010:
+    code_refs: []
+    test_refs: []
+  REQ-PDET-011:
+    code_refs: []
+    test_refs: []
+  REQ-PDET-012:
+    code_refs: []
+    test_refs: []
+  REQ-PDET-013:
+    code_refs:
+      - src/core/matrix.ts#compileDualLayerMatrixMarkdown
+      - src/core/matrix.ts#compileMatrixMarkdown
+    test_refs:
+      - tests/wp2-v011-okf-standalone.test.mjs
+  REQ-PDET-014:
+    code_refs:
+      - src/core/readability-linter.ts#runReadabilityLint
+      - src/core/readability-linter.ts#lintMarkdownReadability
+      - src/commands/audit.ts#auditCommand
+    test_refs:
+      - tests/wp2-v011-okf-standalone.test.mjs
+  REQ-PDET-015:
+    code_refs:
+      - src/core/schema-v3.ts#OkfConfig
+      - src/core/readability-linter.ts#runReadabilityLint
+      - src/commands/audit.ts#auditCommand
+    test_refs:
+      - tests/wp3-r6-ui-heading-parity.test.mjs
+  REQ-PLAN-001:
+    code_refs: []
+    test_refs: []
+  REQ-PLAN-002:
+    code_refs: []
+    test_refs: []
+  REQ-PLAN-003:
+    code_refs: []
+    test_refs: []
+  REQ-PLAN-004:
+    code_refs: []
+    test_refs: []
+  REQ-PLAN-005:
+    code_refs: []
+    test_refs: []
+  REQ-PLAN-006:
+    code_refs: []
+    test_refs: []
+  REQ-PLAN-007:
+    code_refs: []
+    test_refs: []
+  REQ-PLAN-008:
+    code_refs: []
+    test_refs: []
+  REQ-PLAN-009:
+    code_refs: []
+    test_refs: []
+  REQ-PMIF-001:
+    code_refs: []
+    test_refs: []
+  REQ-PMIF-002:
+    code_refs: []
+    test_refs: []
+  REQ-PMIF-003:
+    code_refs: []
+    test_refs: []
+  REQ-PMO-001:
+    code_refs: []
+    test_refs: []
+  REQ-PMO-002:
+    code_refs: []
+    test_refs: []
+  REQ-PMO-003:
+    code_refs: []
+    test_refs: []
+  REQ-PMO-004:
+    code_refs: []
+    test_refs: []
+  REQ-PMO-005:
+    code_refs: []
+    test_refs: []
+  REQ-PMO-006:
+    code_refs: []
+    test_refs: []
+  REQ-PMO-007:
+    code_refs: []
+    test_refs: []
+  REQ-PMO-008:
+    code_refs: []
+    test_refs: []
+  REQ-PMO-009:
+    code_refs: []
+    test_refs: []
+  REQ-PMO-010:
+    code_refs: []
+    test_refs: []
+  REQ-PMO-011:
+    code_refs: []
+    test_refs: []
+  REQ-PMO-012:
+    code_refs: []
+    test_refs: []
+  REQ-PMO-013:
+    code_refs: []
+    test_refs: []
+  REQ-PMO-014:
+    code_refs: []
+    test_refs: []
+  REQ-PMO-015:
+    code_refs: []
+    test_refs: []
+  REQ-PMO-016:
+    code_refs: []
+    test_refs: []
+  REQ-PMO-017:
+    code_refs: []
+    test_refs: []
+  REQ-PMO-018:
+    code_refs: []
+    test_refs: []
+  REQ-PMO-019:
+    code_refs: []
+    test_refs: []
+  REQ-PMO-020:
+    code_refs: []
+    test_refs: []
+  REQ-REPT-001:
+    code_refs: []
+    test_refs: []
+  REQ-REPT-002:
+    code_refs: []
+    test_refs: []
+  REQ-REPT-003:
+    code_refs: []
+    test_refs: []
+  REQ-REPT-004:
+    code_refs: []
+    test_refs: []
+  REQ-REPT-005:
+    code_refs: []
+    test_refs: []
+  REQ-REPT-006:
+    code_refs: []
+    test_refs: []
+  REQ-REPT-007:
+    code_refs: []
+    test_refs: []
+  REQ-SNAP-001:
+    code_refs: []
+    test_refs: []
+  REQ-SNAP-002:
+    code_refs: []
+    test_refs: []
+  REQ-SNAP-003:
+    code_refs: []
+    test_refs: []
+  REQ-SNAP-004:
+    code_refs: []
+    test_refs: []
+  REQ-SNAP-005:
+    code_refs: []
+    test_refs: []
+  REQ-SNAP-006:
+    code_refs: []
+    test_refs: []
+  REQ-SNAP-007:
+    code_refs: []
+    test_refs: []
+  REQ-SNAP-008:
+    code_refs: []
+    test_refs: []
+  REQ-SNAP-009:
+    code_refs: []
+    test_refs: []
+  REQ-SNAP-010:
+    code_refs: []
+    test_refs: []
+  REQ-SNAP-011:
+    code_refs: []
+    test_refs: []
+  REQ-SNAP-012:
+    code_refs: []
+    test_refs: []
+  REQ-SNAP-013:
+    code_refs: []
+    test_refs: []
+  REQ-SNAP-014:
+    code_refs: []
+    test_refs: []
+  REQ-SNAP-015:
+    code_refs: []
+    test_refs: []
+  REQ-SNAP-016:
+    code_refs: []
+    test_refs: []
+  REQ-SNAP-017:
+    code_refs: []
+    test_refs: []
+  REQ-TASK-001:
+    code_refs: []
+    test_refs: []
+  REQ-TASK-002:
+    code_refs: []
+    test_refs: []
+  REQ-TASK-003:
+    code_refs: []
+    test_refs: []
+  REQ-TASK-004:
+    code_refs: []
+    test_refs: []
+  REQ-TASK-005:
+    code_refs: []
+    test_refs: []
+  REQ-TASK-006:
+    code_refs: []
+    test_refs: []
+  REQ-TASK-007:
+    code_refs: []
+    test_refs: []
+  REQ-TASK-008:
+    code_refs: []
+    test_refs: []
+  REQ-TASK-009:
+    code_refs: []
+    test_refs: []
+  REQ-TASK-010:
+    code_refs: []
+    test_refs: []
+  REQ-TASK-011:
+    code_refs: []
+    test_refs: []
+  REQ-TASK-012:
+    code_refs: []
+    test_refs: []
+  REQ-TRAC-001:
+    code_refs: []
+    test_refs: []
+  REQ-TRAC-002:
+    code_refs: []
+    test_refs: []
+  REQ-TRAC-003:
+    code_refs: []
+    test_refs: []
+  REQ-TRAC-004:
+    code_refs: []
+    test_refs: []
+  REQ-TRAC-005:
+    code_refs: []
+    test_refs: []
+  REQ-TRAC-006:
+    code_refs: []
+    test_refs: []
+  REQ-TRAC-007:
+    code_refs: []
+    test_refs: []
+  REQ-TRAC-008:
+    code_refs: []
+    test_refs: []
+  REQ-TRAC-009:
+    code_refs: []
+    test_refs: []
+  REQ-TRAC-010:
+    code_refs: []
+    test_refs: []
+  REQ-TRAC-011:
+    code_refs: []
+    test_refs: []
+  REQ-TRAC-012:
+    code_refs: []
+    test_refs: []
+  REQ-TRAC-013:
+    code_refs: []
+    test_refs: []
+  REQ-TRAC-014:
+    code_refs: []
+    test_refs: []
+  REQ-TRAC-015:
+    code_refs: []
+    test_refs: []
+  REQ-TRAC-016:
+    code_refs: []
+    test_refs: []
+  REQ-TRAC-017:
+    code_refs: []
+    test_refs: []
+  REQ-TRAC-019:
+    code_refs:
+      - src/core/okf-graph.ts#indexOkfGraph
+      - src/core/okf-graph.ts#queryOkfGraph
+      - src/commands/graph.ts#graphCommand
+      - src/mcp/tools.ts#handleGraphQuery
+    test_refs:
+      - tests/wp2-v011-okf-standalone.test.mjs
+  REQ-TRAC-020:
+    code_refs:
+      - src/commands/impact.ts#analyzeImpact
+      - src/commands/impact.ts#impactCommand
+      - src/mcp/tools.ts#handleImpact
+    test_refs:
+      - tests/wp2-v011-okf-standalone.test.mjs
+  REQ-TRAC-021:
+    code_refs:
+      - src/core/okf-upsert.ts#executeOkfUpsert
+      - src/commands/upsert.ts#upsertCommand
+      - src/commands/sync.ts#syncCommand
+    test_refs:
+      - tests/wp2-v011-okf-standalone.test.mjs
+  REQ-VRFY-001:
+    code_refs: []
+    test_refs: []
+  REQ-VRFY-002:
+    code_refs: []
+    test_refs: []
+  REQ-VRFY-003:
+    code_refs: []
+    test_refs: []
+  REQ-VRFY-004:
+    code_refs:
+      - src/core/okf-verify.ts#runOkfStrictVerify
+      - src/commands/verify.ts#verifyCommand
+      - src/commands/audit.ts#auditCommand
+    test_refs:
+      - tests/wp2-v011-okf-standalone.test.mjs
+  REQ-VRFY-005:
+    code_refs:
+      - src/core/okf-verify.ts#runOkfStrictVerify
+      - src/core/okf-verify.ts#isBoilerplateText
+      - src/commands/verify.ts#verifyCommand
+      - src/commands/audit.ts#auditCommand
+    test_refs:
+      - tests/wp2-v011-okf-standalone.test.mjs
