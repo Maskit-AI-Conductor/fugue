@@ -139,8 +139,30 @@ export interface ImplOutline {
   locked_ui_actions: LockedUiAction[];
 }
 
-export const HUMAN_AUTH_CHANNELS = ['pms-web-session', 'human-gpg-cli'] as const;
+export const HUMAN_AUTH_CHANNELS = [
+  'cli-tty',
+  'git-signature',
+  'external-attestation',
+  'external-web-session',
+  'human-gpg-cli',
+] as const;
 export type HumanAuthChannel = (typeof HUMAN_AUTH_CHANNELS)[number];
+
+/**
+ * Legacy external web-session auth channel alias detector (read-only compatibility).
+ */
+const LEGACY_WEB_SESSION_CHANNEL_RE = /^[a-z0-9]{2,12}-web-session$/;
+
+export function isValidHumanAuthChannel(channel: unknown): channel is string {
+  if (typeof channel !== 'string') return false;
+  if ((HUMAN_AUTH_CHANNELS as readonly string[]).includes(channel)) return true;
+  return LEGACY_WEB_SESSION_CHANNEL_RE.test(channel);
+}
+
+export interface ExternalRef {
+  system: string;
+  id: string;
+}
 
 export interface HumanSignatureRecord {
   signed_by: string;
@@ -184,7 +206,9 @@ export interface TaskEscalationV3 {
 
 export interface TaskDataV3 {
   id: string;
-  pms_req_id?: string;
+  external_req_id?: string;
+  external_ticket_id?: string;
+  external_ref?: ExternalRef;
   title: string;
   requester?: string;
   assignees?: string[];
@@ -515,10 +539,7 @@ function validateHumanSignatureRecord(
   if (!isNonEmptyString(sig.signed_by)) {
     errors.push(`${label}.signed_by must be a non-empty string`);
   }
-  if (
-    typeof sig.auth_channel !== 'string' ||
-    !(HUMAN_AUTH_CHANNELS as readonly string[]).includes(sig.auth_channel)
-  ) {
+  if (!isValidHumanAuthChannel(sig.auth_channel)) {
     errors.push(`${label}.auth_channel must be one of ${HUMAN_AUTH_CHANNELS.join(', ')}`);
   }
   if (!isNonEmptyString(sig.signed_at)) {
@@ -548,8 +569,40 @@ export function validateTaskDataV3(
   if (!isNonEmptyString(data.id)) {
     errors.push('id must be a non-empty string');
   }
-  if (data.pms_req_id !== undefined && data.pms_req_id !== null && typeof data.pms_req_id !== 'string') {
-    errors.push('pms_req_id must be a string when provided');
+  if (
+    data.external_req_id !== undefined &&
+    data.external_req_id !== null &&
+    typeof data.external_req_id !== 'string'
+  ) {
+    errors.push('external_req_id must be a string when provided');
+  }
+  if (
+    data.external_ticket_id !== undefined &&
+    data.external_ticket_id !== null &&
+    typeof data.external_ticket_id !== 'string'
+  ) {
+    errors.push('external_ticket_id must be a string when provided');
+  }
+  if (data.external_ref !== undefined && data.external_ref !== null) {
+    if (!isPlainObject(data.external_ref)) {
+      errors.push('external_ref must be an object when provided');
+    } else {
+      if (!isNonEmptyString(data.external_ref.system)) {
+        errors.push('external_ref.system must be a non-empty string');
+      }
+      if (!isNonEmptyString(data.external_ref.id)) {
+        errors.push('external_ref.id must be a non-empty string');
+      }
+    }
+  }
+  // Backward-compatible validation for legacy *_req_id string keys in older workspaces
+  for (const key of Object.keys(data)) {
+    if (key !== 'external_req_id' && /^[a-z]{2,8}_req_id$/.test(key)) {
+      const val = data[key];
+      if (val !== undefined && val !== null && typeof val !== 'string') {
+        errors.push(`${key} must be a string when provided`);
+      }
+    }
   }
   if (!isNonEmptyString(data.title)) {
     errors.push('title must be a non-empty string');
@@ -1118,4 +1171,157 @@ export function validateUnknownData(
 
 export function assertUnknownData(data: unknown): asserts data is UnknownData {
   validateUnknownData(data, { throwOnError: true });
+}
+
+// =============================================
+// 6. OKF v0.1 4-Pillar Entities & Governance Config (REQ-CORE-008, REQ-AGNT-014, REQ-TRAC-021)
+// =============================================
+
+export const OKF_PILLARS = ['REQ', 'PG', 'SCR', 'TC'] as const;
+export type OkfPillar = (typeof OKF_PILLARS)[number];
+
+export const OKF_PROGRAM_KINDS = [
+  'api',
+  'service',
+  'batch',
+  'ddl',
+  'lock',
+  'worker',
+  'cli',
+  'library',
+  'other',
+] as const;
+export type OkfProgramKind = (typeof OKF_PROGRAM_KINDS)[number];
+
+export const OKF_ENTITY_PATTERNS: Record<OkfPillar | 'POL', RegExp> = {
+  REQ: /^REQ-[A-Z0-9]+-\d{3,}$/,
+  PG: /^PG-[A-Z0-9]+-\d{3,}$/,
+  SCR: /^SCR-[A-Z0-9]+-\d{3,}$/,
+  TC: /^TC-(?:[A-Z0-9]+-\d{3,}|E2E-\d{3,})$/,
+  POL: /^POL-[A-Z0-9]+-\d{3,}$/,
+};
+
+export function classifyOkfPillar(id: string): OkfPillar | 'POL' | null {
+  const trimmed = id.trim();
+  if (OKF_ENTITY_PATTERNS.REQ.test(trimmed)) return 'REQ';
+  if (OKF_ENTITY_PATTERNS.PG.test(trimmed)) return 'PG';
+  if (OKF_ENTITY_PATTERNS.SCR.test(trimmed)) return 'SCR';
+  if (OKF_ENTITY_PATTERNS.TC.test(trimmed)) return 'TC';
+  if (OKF_ENTITY_PATTERNS.POL.test(trimmed)) return 'POL';
+  return null;
+}
+
+export function isOkfEntityId(id: string): boolean {
+  return classifyOkfPillar(id) !== null;
+}
+
+export interface OkfProgramEntity {
+  id: string;
+  title: string;
+  summary_human: string;
+  kind: string;
+  endpoints_or_symbols: string[];
+  tables: string[];
+  linked_reqs: string[];
+  linked_scrs: string[];
+  linked_tcs: string[];
+  code_refs: string[];
+  status?: string;
+}
+
+export interface OkfScreenEntity {
+  id: string;
+  title: string;
+  summary_human: string;
+  route?: string;
+  linked_reqs: string[];
+  linked_pgs: string[];
+  linked_tcs: string[];
+  locked_ui_actions?: string[];
+  status?: string;
+}
+
+export interface OkfTestcaseEntity {
+  id: string;
+  title: string;
+  summary_human: string;
+  tc_category?: string;
+  linked_reqs: string[];
+  linked_pgs: string[];
+  linked_scrs: string[];
+  test_refs: string[];
+  status?: string;
+}
+
+export interface OkfPillarsConfig {
+  matrix?: string;
+  requirements?: string;
+  programs?: string;
+  screens?: string;
+  testcases?: string;
+}
+
+export interface OkfConfig {
+  enabled?: boolean;
+  root?: string;
+  specs_dir?: string;
+  cache_path?: string;
+  pillars?: OkfPillarsConfig;
+  ui_heading_parity?: boolean;
+  allowed_req_prefixes?: string[];
+  forbidden_title_patterns?: string[];
+}
+
+export const GOVERNANCE_VERIFIERS = [
+  'cli-tty',
+  'git-signature',
+  'external-ed25519-hmac',
+] as const;
+export type GovernanceVerifier = (typeof GOVERNANCE_VERIFIERS)[number];
+
+export interface GovernanceGatePolicy {
+  gate_id: string;
+  applies_to: string[];
+  requires_gates?: string[];
+  min_distinct_signers: number;
+  required_roles?: string[];
+  verifier: GovernanceVerifier;
+  public_key_env?: string;
+}
+
+export type GovernanceTrackMode = 'evidence-only' | 'surgical-details' | 'full-upsert';
+
+export interface GovernanceTrackPolicy {
+  mode: GovernanceTrackMode;
+  required_gates?: string[];
+  require_impact_check?: boolean;
+  require_e2e?: boolean;
+}
+
+export interface GovernanceConfig {
+  default_verifier?: GovernanceVerifier;
+  gates?: GovernanceGatePolicy[];
+  tracks?: Record<string, GovernanceTrackPolicy>;
+}
+
+export function validateOkfProgramEntity(
+  data: unknown,
+  opts?: ValidateOptions,
+): ValidationResult {
+  const errors: string[] = [];
+  if (!isPlainObject(data)) {
+    return finalizeResult('OkfProgramEntity', ['OkfProgramEntity must be a non-null object'], opts);
+  }
+  if (!isNonEmptyString(data.id) || !OKF_ENTITY_PATTERNS.PG.test(data.id)) {
+    errors.push('id must match PG-<AREA>-<NNN> (e.g. PG-ORDER-001)');
+  }
+  if (!isNonEmptyString(data.title)) errors.push('title must be a non-empty string');
+  if (!isNonEmptyString(data.summary_human)) errors.push('summary_human must be a non-empty string');
+  if (!isNonEmptyString(data.kind)) errors.push('kind must be a non-empty string');
+  for (const field of ['endpoints_or_symbols', 'tables', 'linked_reqs', 'linked_scrs', 'linked_tcs', 'code_refs'] as const) {
+    if (data[field] !== undefined && !isStringArray(data[field])) {
+      errors.push(`${field} must be a string array`);
+    }
+  }
+  return finalizeResult('OkfProgramEntity', errors, opts);
 }

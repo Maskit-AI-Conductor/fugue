@@ -15,6 +15,7 @@ export interface PostProcessResult {
   merged: number;       // duplicate-merged count
   invalidRefs: number;  // removed code_ref count
   priorityAdjusted: number;  // priority-adjusted count
+  narrativeWarnings?: string[]; // REQs missing 2-3 sentence summary_human narrative
 }
 
 // =============================================
@@ -169,6 +170,55 @@ export function adjustPriorities(
 // =============================================
 
 /**
+ * Validate and normalize human-readable narrative (`summary_human` + `acceptance` -> `description`)
+ * without truncating content (REQ-DCMP-005).
+ */
+export function normalizeHumanNarratives(
+  reqs: ReqSpec[],
+): { reqs: ReqSpec[]; narrativeWarnings: string[] } {
+  const narrativeWarnings: string[] = [];
+
+  const result = reqs.map((req) => {
+    const rawSummary = typeof req.summary_human === 'string' ? req.summary_human.trim() : '';
+    const rawAcceptance = Array.isArray(req.acceptance)
+      ? (req.acceptance as unknown[]).map((a) => String(a).trim()).filter(Boolean)
+      : [];
+
+    let description = (req.description ?? '').trim();
+    if (rawSummary && !description.includes('무슨 기능인가')) {
+      const parts = [`무슨 기능인가:\n${rawSummary}`];
+      if (rawAcceptance.length > 0) {
+        parts.push(`Acceptance:\n${rawAcceptance.map((a) => `- ${a}`).join('\n')}`);
+      } else if (description) {
+        parts.push(description);
+      }
+      description = parts.join('\n\n');
+    }
+
+    const effectiveNarrative = rawSummary || description;
+    const sentences = effectiveNarrative
+      .split(/(?:[.!?]+(?:\s|$)|\n+)/)
+      .map((s) => s.trim())
+      .filter((s) => s.length >= 6);
+
+    if (!rawSummary && sentences.length < 2) {
+      narrativeWarnings.push(
+        `${req.id}: summary_human narrative missing or single-line terse summary (${sentences.length} sentence(s))`,
+      );
+    }
+
+    return {
+      ...req,
+      ...(rawSummary ? { summary_human: rawSummary } : {}),
+      ...(rawAcceptance.length > 0 ? { acceptance: rawAcceptance } : {}),
+      description,
+    };
+  });
+
+  return { reqs: result, narrativeWarnings };
+}
+
+/**
  * Run all post-processing steps on a requirement array.
  * Config-driven: uses generation.priority_rules.max_high_ratio and
  * generation.code_ref_validation settings when present.
@@ -180,8 +230,11 @@ export function postProcessReqs(
 ): { reqs: ReqSpec[]; stats: PostProcessResult } {
   const gen = config.generation;
 
+  // 0. Normalize human narratives without truncating (REQ-DCMP-005)
+  const narrated = normalizeHumanNarratives(reqs);
+
   // 1. Deduplicate
-  const dedup = deduplicateReqs(reqs);
+  const dedup = deduplicateReqs(narrated.reqs);
 
   // 2. Validate code_refs (if enabled or no config)
   const codeRefEnabled = gen?.code_ref_validation?.enabled !== false;
@@ -202,6 +255,9 @@ export function postProcessReqs(
       merged: dedup.merged,
       invalidRefs: validated.invalidRefs,
       priorityAdjusted: adjusted.adjusted,
+      ...(narrated.narrativeWarnings.length > 0
+        ? { narrativeWarnings: narrated.narrativeWarnings }
+        : {}),
     },
   };
 }

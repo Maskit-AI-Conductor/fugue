@@ -1,0 +1,56 @@
+id: REQ-VRFY-004
+title: fugue verify/audit 도메인 엣지케이스(401/403/409/경계) + 직렬 해피패스 E2E 실존 테스트 코드·증적 게이트
+priority: HIGH
+description: >-
+  무슨 기능인가 (기획 배경 & 사용자 시나리오):
+
+  현행 fugue verify는 REQ에 test_refs 문자열이 1개라도 적혀 있으면 HAS_TESTS로 통과시켜 버리기 때문에, 실제 테스트 코드가 없거나 정상 흐름 1줄만 흉내 낸 상태에서도 게이트가 열리는
+  구멍이 있었다. 이제 fugue verify와 fugue audit가 100% 무-LLM 결정론 검증으로 모든 활성 요구사항에 대해 권한 오류(401/403)·경계값·충돌/락(409) 같은 도메인 엣지케이스
+  테스트 코드 심볼과 처음부터 끝까지 이어지는 직렬 해피패스 E2E(TC-E2E-*), 그리고 최근 실행 통과 증적까지 모두 검증해 하나라도 빠지면 Gate FAIL로 판정한다.
+
+
+  Acceptance:
+
+  - fugue verify 및 fugue audit --gate가 모든 활성(비 DEPRECATED, 비 DRAFT) REQ에 연결된 TC-*가 실존 테스트 파일과 테스트 심볼(file#test_name 또는
+  코드 내 TC-* 실존 매칭)을 가리키는지 100% 무-LLM으로 검증한다.
+
+  - 각 활성 REQ(또는 도메인 그룹)는 도메인 엣지케이스 분류(edge:auth 401/403, edge:boundary 경계값, edge:concurrency 409 충돌/락) 및 직렬 해피패스
+  E2E(TC-E2E-*) 커버리지를 충족해야 한다.
+
+  - 테스트 파일 존재만으로 PASS를 부여하지 않고, 현재 git HEAD(또는 대상 코드 해시)와 일치하는 실행 통과 증적(.fugue/evidence/test-run-latest.json, passed>0,
+  failed==0)이 없거나 오래된 경우 STALE_EVIDENCE로 Gate FAIL을 판정한다.
+
+  - 누락된 엣지케이스 분류, 미실존 심볼, 만료 증적을 REQ별로 명확히 출력한다.
+
+
+  배경: 2026-12-13 Phase 0 최종 확정 — 무-LLM 실행 가능 도메인 엣지케이스+직렬 해피패스 테스트 게이트.
+
+  Domain: VRFY (검증·회귀)
+
+  Reporter: fugue-pm 2026-12-13
+status: DONE
+created: '2026-12-13T09:55:00.000Z'
+confirmed_at: '2026-12-13T11:26:00.000Z'
+code_refs:
+  - src/core/okf-verify.ts#runOkfStrictVerify
+  - src/commands/verify.ts#verifyCommand
+  - src/commands/audit.ts#auditCommand
+test_refs:
+  - tests/wp2-v011-okf-standalone.test.mjs
+detail_level: 1
+revision: 2
+history:
+  - rev: 1
+    at: '2026-12-13T11:26:00.000Z'
+    by: ceo (via fugue-pm)
+    field: status
+    from: DRAFT
+    to: CONFIRMED
+    reason: CEO Phase 0~5 마스터 실행 계획 최종 승인
+  - rev: 2
+    at: '2026-12-19T01:15:32.908Z'
+    by: fugue-dev
+    field: status
+    from: CONFIRMED
+    to: DONE
+source_doc: docs/requirements/12-okf-4pillar-closedloop-and-dual-layer.md

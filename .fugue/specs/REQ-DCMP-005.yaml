@@ -1,0 +1,55 @@
+id: REQ-DCMP-005
+title: decompose.ts 50~150자 단문 제한 폐지 및 사람용 무슨 기능인가 2~3문장 필수 생성
+priority: MEDIUM
+description: >-
+  무슨 기능인가 (기획 배경 & 사용자 시나리오):
+
+  현행 src/prompts/decompose.ts:13-18은 요구사항 설명을 "50~150자 단문 1줄"로 강제하고 있어 기획 배경과 사용자 시나리오가 전부 잘려 나가고 사람 눈으로는 도저히 읽히지 않는 암호문
+  REQ만 만들어졌다. 이 단문 족쇄를 폐지하고 모든 REQ가 비개발자도 즉시 이해하는 "무슨 기능인가 (기획 배경 & 사용자 시나리오)" 2~3문장 평문 서사와 하단 검증 가능한 Acceptance 목록을 함께
+  생성하도록 프롬프트와 후처리를 개편한다.
+
+
+  Acceptance:
+
+  - src/prompts/decompose.ts에서 "Description must be 50-150 chars" 및 "one sentence" 강제 문구를 완전히 제거한다.
+
+  - 분해 프롬프트와 출력 JSON 스키마가 각 REQ마다 사람용 평문 서사(summary_human / 무슨 기능인가: 기획 배경·행위자·기대 동작 2~3문장)와 원자적 Acceptance 기준 배열을 필수로
+  생성하도록 지시한다.
+
+  - 1 REQ = 1 단일 책임의 원자성은 유지하면서, 기획 배경과 사용자 맥락이 글자 수 제한으로 훼손되지 않는다.
+
+  - 후처리(postprocess.ts)가 사람용 서사가 누락되거나 1줄 기계어 요약만 반환된 항목을 탐지해 보완·경고한다.
+
+
+  배경: 2026-12-13 Phase 0 최종 확정 — 사람+에이전트 공용 2층 서술 구조(Dual-Layer)의 근본 생성 규칙 개편.
+
+  Domain: DCMP (분해 품질)
+
+  Reporter: fugue-pm 2026-12-13
+status: DONE
+created: '2026-12-13T09:55:00.000Z'
+confirmed_at: '2026-12-13T11:26:00.000Z'
+code_refs:
+  - src/prompts/decompose.ts#DECOMPOSE_SYSTEM_PROMPT
+  - src/prompts/decompose.ts#buildDecomposeSystemPrompt
+  - src/core/postprocess.ts#normalizeHumanNarratives
+  - src/commands/plan.ts#planCommand
+test_refs:
+  - tests/wp2-v011-okf-standalone.test.mjs
+detail_level: 1
+revision: 2
+history:
+  - rev: 1
+    at: '2026-12-13T11:26:00.000Z'
+    by: ceo (via fugue-pm)
+    field: status
+    from: DRAFT
+    to: CONFIRMED
+    reason: CEO Phase 0~5 마스터 실행 계획 최종 승인
+  - rev: 2
+    at: '2026-12-19T01:15:32.909Z'
+    by: fugue-dev
+    field: status
+    from: CONFIRMED
+    to: DONE
+source_doc: docs/requirements/12-okf-4pillar-closedloop-and-dual-layer.md

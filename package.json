@@ -1,6 +1,6 @@
 {
   "name": "fugue-cli",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "Fugue — AI agents in concert. Conductor-based PMO for your terminal.",
   "type": "module",
   "main": "dist/index.js",
@@ -15,6 +15,7 @@
   ],
   "scripts": {
     "build": "tsc",
+    "test": "node --test tests/*.test.mjs",
     "dev": "tsc --watch",
     "start": "node dist/index.js",
     "clean": "node -e \"require('fs').rmSync('dist', {recursive: true, force: true})\"",

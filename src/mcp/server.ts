@@ -15,7 +15,7 @@ import { handleRequest } from './tools.js';
 
 const server = new McpServer({
   name: 'fugue',
-  version: '0.10.0',
+  version: '0.11.0',
 });
 
 // Helper: call handleRequest and return SDK-compatible result
@@ -95,7 +95,7 @@ server.tool(
 
 server.tool(
   'fugue_confirm',
-  '[WRITE-LOCKED] Human requirement confirmation requires authenticated human signature in Maskit PMS Human Desk',
+  '[WRITE-LOCKED] Human requirement confirmation requires authenticated human signature via local Fugue CLI (TTY/Git signature) or configured external attestation provider',
   { path: z.string().optional() },
   async (args) => call('fugue_confirm', args),
 );
@@ -249,6 +249,19 @@ server.tool(
     path: z.string().optional(),
   },
   async (args) => call('fugue_import_tree', args),
+);
+
+server.tool(
+  'fugue_graph_query',
+  'Query or index the deterministic OKF v0.1 4-pillar graph (REQ <-> PG <-> SCR <-> TC) from specs/ Single Write Primary',
+  {
+    action: z.enum(['show', 'index']).optional(),
+    entityId: z.string().optional(),
+    depth: z.union([z.number(), z.string()]).optional(),
+    okfRoot: z.string().optional(),
+    path: z.string().optional(),
+  },
+  async (args) => call('fugue_graph_query', args),
 );
 
 // Start

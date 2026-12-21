@@ -1,0 +1,63 @@
+id: REQ-TRAC-021
+title: 작업 완료 후 OKF 4축 Surgical <details> 원자 업서트, --evidence-only, 409 STALE_EVIDENCE 및 Pluggable 3-Track
+priority: HIGH
+description: >-
+  무슨 기능인가 (기획 배경 & 사용자 시나리오):
+
+  개발이나 긴급 핫픽스가 끝나면 변경된 코드 심볼·테스트 증적·설계 갱신이 specs/ 단일 쓰기 정본에 자동 반영되어야 폐루프가 닫힌다. 이때 문서 전체를 덮어쓰면 사람이 공들여 쓴 상단 Layer 1 산문이
+  훼손되고, 낡은 스펙 기준 패킷이 최신 정본을 덮어쓰면 동시 변경이 유실된다. Fugue는 Layer 2(<details>...</details>) 내부만 외과적(Surgical)으로 패치해 Layer 1을
+  100% 바이트 단위 보존하고, 핫픽스 전용 --evidence-only, 구버전 패치 차단 409 STALE_EVIDENCE, 그리고 .fugue/config.yaml의 범용 Pluggable 3-Track
+  프로필(governance.tracks)을 제공한다.
+
+
+  Acceptance:
+
+  - Surgical <details> Patch: fugue upsert --packet <path> 및 fugue sync --okf --packet <path>는 specs/ OKF v0.1 Markdown의
+  Layer 2(<details>...</details>) 내부만 외과적으로 패치하며, Layer 1 사람용 산문의 바이트 해시를 패치 전후 100% 동일하게 보존한다(신규 엔티티 추가 제외).
+
+  - 핫픽스 전용 --evidence-only: --evidence-only 옵션 실행 시 Layer 1과 스펙 계약 본문은 수정하지 않고 Layer 2 내부의 코드 참조(code_refs)·테스트
+  참조(test_refs)·검증 커밋 해시 및 실행 증적만 원자 갱신한다.
+
+  - 구버전 스펙 패치 차단(409 STALE_EVIDENCE): 패킷의 기준 스펙 해시(base_spec_sha256 또는 expected_revision)가 현재 저장소 specs/ 정본과 불일치하거나 테스트
+  증적 커밋이 현재 HEAD와 어긋나면 409 STALE_EVIDENCE로 0바이트 무변경 차단한다.
+
+  - Pluggable governance.tracks(벤더 중립 범용 스키마): .fugue/config.yaml에 track-h-hotfix, track-f-feature, track-p-policy 등 임의
+  트랙 프로필(mode: evidence-only|surgical-details|full-upsert, required_gates, require_impact_check, require_e2e)을 선언해 트랙별
+  업서트 강도를 제어한다.
+
+  - 쓰기 전 완료 게이트 서명·실존 file#symbol code_refs·비코드 제외 glob(.fugue/**, node_modules/**, dist/**, **/*.md 및 프로젝트
+  exclude_globs) 오염 0건·통과 테스트 증적을 검증한 뒤 배타적 파일 락 하에 원자 갱신·개정 Diff 기록·.fugue/graph-cache.json 재인덱싱을 수행하며 실패 시 전체 롤백한다.
+
+
+  배경: 2026-12-13 Phase 0 최종 확정 — Single Write Primary, Surgical Patch, --evidence-only, 409 STALE_EVIDENCE, Pluggable
+  3-Track 명문화.
+
+  Domain: TRAC (추적성)
+
+  Reporter: fugue-pm 2026-12-13
+status: DONE
+created: '2026-12-13T09:55:00.000Z'
+confirmed_at: '2026-12-13T11:26:00.000Z'
+code_refs:
+  - src/core/okf-upsert.ts#executeOkfUpsert
+  - src/commands/upsert.ts#upsertCommand
+  - src/commands/sync.ts#syncCommand
+test_refs:
+  - tests/wp2-v011-okf-standalone.test.mjs
+detail_level: 1
+revision: 2
+history:
+  - rev: 1
+    at: '2026-12-13T11:26:00.000Z'
+    by: ceo (via fugue-pm)
+    field: status
+    from: DRAFT
+    to: CONFIRMED
+    reason: CEO Phase 0~5 마스터 실행 계획 최종 승인 및 Surgical Patch·--evidence-only·409·3-Track 명문화
+  - rev: 2
+    at: '2026-12-19T01:15:32.904Z'
+    by: fugue-dev
+    field: status
+    from: CONFIRMED
+    to: DONE
+source_doc: docs/requirements/12-okf-4pillar-closedloop-and-dual-layer.md

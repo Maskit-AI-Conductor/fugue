@@ -1,0 +1,57 @@
+id: REQ-CORE-008
+title: OKF v0.1 4대 정본(REQ·PG·SCR·TC) 코어 스키마, Single Write Primary 및 okf.enabled Opt-in 하위호환
+priority: HIGH
+description: >-
+  무슨 기능인가 (기획 배경 & 사용자 시나리오):
+
+  지금까지 Fugue는 요구사항(REQ), 소스 코드, 테스트 3축 YAML만 다뤘기 때문에 실제 설계의 허리인 프로그램·API·DB 정의서(PG-*)가 매트릭스에서 빠져 있었다. 이제 Fugue 코어 스키마에
+  PG-*를 REQ·SCR·TC와 동등한 1급 엔티티로 정의하고 specs/ OKF v0.1 Dual-Layer Markdown을 단일 쓰기 정본(Single Write Primary)으로 지정하되, 기존 36개
+  .fugue 레거시 저장소가 깨지지 않도록 okf.enabled: true 옵트인 프로젝트에만 활성화한다.
+
+
+  Acceptance:
+
+  - Fugue 코어 스키마(schema-v3.ts 등)가 4대 정본 엔티티(REQ-*, PG-*, SCR-*, TC-*)와 양방향 링크(REQ↔PG↔SCR↔TC)를 1급 타입으로 정의한다.
+
+  - PG-* 엔티티가 id, title, summary_human(2~3문장 평문), kind(api/service/batch/ddl/lock), endpoints_or_symbols, tables,
+  linked_reqs, linked_scrs, linked_tcs, code_refs 필드를 수용한다.
+
+  - Opt-in 하위호환: .fugue/config.yaml의 okf.enabled: true일 때만 4-Pillar OKF 및 가독성(R1~R4) 하드 게이트가 활성화되며, okf: 섹션이 없는 기존 36개
+  .fugue 리포(kstage, g2b-monitor, maskit 등)는 v0.10.0 동작을 100% 그대로 유지한다.
+
+  - Single Write Primary: okf.enabled: true 시 specs/ OKF v0.1 Dual-Layer Markdown이 단일 쓰기 정본(Primary)이고,
+  .fugue/graph-cache.json은 fugue graph index로 재생성되는 읽기 전용 파생 캐시로 격리된다.
+
+
+  배경: 2026-12-13 Phase 0 최종 확정 — Standalone 단방향 엔진 + 36개 레거시 Opt-in 하위호환.
+
+  Domain: CORE (코어 스키마)
+
+  Reporter: fugue-pm 2026-12-13
+status: DONE
+created: '2026-12-13T09:55:00.000Z'
+confirmed_at: '2026-12-13T11:26:00.000Z'
+code_refs:
+  - src/core/schema-v3.ts#OKF_PILLARS
+  - src/core/schema-v3.ts#validateOkfProgramEntity
+  - src/core/project.ts#isOkfEnabled
+  - src/core/project.ts#resolveOkfSpecsDir
+test_refs:
+  - tests/wp2-v011-okf-standalone.test.mjs
+detail_level: 1
+revision: 2
+history:
+  - rev: 1
+    at: '2026-12-13T11:26:00.000Z'
+    by: ceo (via fugue-pm)
+    field: status
+    from: DRAFT
+    to: CONFIRMED
+    reason: CEO Phase 0~5 마스터 실행 계획 최종 승인 및 Opt-in·Single Write Primary 명문화
+  - rev: 2
+    at: '2026-12-19T01:15:32.899Z'
+    by: fugue-dev
+    field: status
+    from: CONFIRMED
+    to: DONE
+source_doc: docs/requirements/12-okf-4pillar-closedloop-and-dual-layer.md

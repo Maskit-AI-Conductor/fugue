@@ -12,9 +12,12 @@ import { Command } from 'commander';
 import chalk from 'chalk';
 import {
   requireFugueDir,
+  loadConfig,
   loadSpecs,
+  isOkfEnabled,
   type ReqSpec,
 } from '../core/project.js';
+import { runOkfStrictVerify } from '../core/okf-verify.js';
 import { printSuccess, printError, printInfo, printWarning } from '../utils/display.js';
 
 // =============================================
@@ -80,31 +83,86 @@ function reverseMap(specs: ReqSpec[], changedFiles: string[]): VerifyResult[] {
 // =============================================
 
 export const verifyCommand = new Command('verify')
-  .description('Check regression risk — map changed files to REQs and test coverage (VRFY-001~003)')
+  .description('Check regression risk — map changed files to REQs, test coverage, and opt-in OKF strict gates (VRFY-001~005)')
   .option('--since <commit>', 'Check changes since this commit (default: HEAD~10)')
-  .action(async (opts: { since?: string }) => {
+  .option('--json', 'Output verification result as structured JSON')
+  .action(async (opts: { since?: string; json?: boolean }) => {
     try {
       const fuguePath = requireFugueDir();
+      const config = loadConfig(fuguePath);
       const specs = loadSpecs(fuguePath);
+      const okfEnabled = isOkfEnabled(config);
 
-      // VRFY-003: check if matrix has any data
+      // Opt-in OKF strict verification gate (REQ-VRFY-004, REQ-VRFY-005)
+      if (okfEnabled) {
+        const okfReport = runOkfStrictVerify(fuguePath, { config });
+        const changedFiles = getChangedFiles(opts.since);
+        const regressionResults = reverseMap(specs, changedFiles);
+
+        if (opts.json) {
+          process.stdout.write(
+            `${JSON.stringify(
+              {
+                ...okfReport,
+                changed_files: changedFiles.length,
+                affected_reqs: regressionResults,
+              },
+              null,
+              2,
+            )}\n`,
+          );
+          if (!okfReport.passed) process.exit(1);
+          return;
+        }
+
+        console.log();
+        if (okfReport.violations.length === 0) {
+          printSuccess(
+            `OKF Verify Gate: PASS (${okfReport.summary.okf_nodes} nodes, 0 violations, evidence=${okfReport.summary.evidence_status})`,
+          );
+        } else {
+          for (const v of okfReport.violations) {
+            console.log(`  ${chalk.red(v.code)} [${v.entity_id}] ${v.message}`);
+            console.log(`    ${chalk.dim(`→ ${v.remediation}`)}`);
+          }
+          console.log();
+          printError(`OKF Verify Gate: FAIL (${okfReport.violations.length} violation(s))`);
+          process.exit(1);
+        }
+        return;
+      }
+
+      // Legacy v0.10.0 behavior (100% preserved when okf.enabled is not true)
       const hasAnyRefs = specs.some(s => (s.code_refs ?? []).length > 0);
       if (!hasAnyRefs) {
+        if (opts.json) {
+          process.stdout.write(`${JSON.stringify({ okf_enabled: false, affected: 0, message: 'No code_refs in any REQ.' }, null, 2)}\n`);
+          return;
+        }
         printWarning('No code_refs in any REQ. Run fugue sync first to populate the traceability matrix.');
         return;
       }
 
-      printInfo('Detecting changed files...');
+      if (!opts.json) printInfo('Detecting changed files...');
       const changedFiles = getChangedFiles(opts.since);
 
       if (changedFiles.length === 0) {
+        if (opts.json) {
+          process.stdout.write(`${JSON.stringify({ okf_enabled: false, changed_files: 0, affected: 0 }, null, 2)}\n`);
+          return;
+        }
         printInfo('No changed files detected.');
         return;
       }
 
-      printInfo(`${changedFiles.length} files changed`);
+      if (!opts.json) printInfo(`${changedFiles.length} files changed`);
 
       const results = reverseMap(specs, changedFiles);
+
+      if (opts.json) {
+        process.stdout.write(`${JSON.stringify({ okf_enabled: false, changed_files: changedFiles.length, affected: results.length, results }, null, 2)}\n`);
+        return;
+      }
 
       if (results.length === 0) {
         printSuccess('No REQs affected by recent changes.');

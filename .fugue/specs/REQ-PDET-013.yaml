@@ -1,0 +1,56 @@
+id: REQ-PDET-013
+title: matrix.ts 업무 여정(Chapter) 단위 2층 서술 컴파일러, 순수 ASCII H3 앵커 및 표준 GFM <details> 분리
+priority: MEDIUM
+description: >-
+  무슨 기능인가 (기획 배경 & 사용자 시나리오):
+
+  현행 src/core/matrix.ts:321-340은 모든 요구사항을 수백 줄짜리 평면 벽돌 표로 덤프해 사람이 업무 흐름을 따라갈 수 없게 만들고, H3 헤딩에 대괄호나 한글 제목을 섞으면 마크다운 파서마다
+  앵커 문자열이 달라져 교차 링크가 깨진다. 매트릭스 컴파일러를 업무 여정(Chapter) 단위로 묶고, 모든 엔티티 H3 헤딩을 순수 ASCII(### REQ-XXX-001 + 바로 다음 줄 **한글 제목**)로
+  통일해 결정론적 #req-xxx-001 앵커를 보장하며, 기계용 메타데이터는 벤더 중립 표준 GFM + HTML5 <details> 블록으로 분리한다.
+
+
+  Acceptance:
+
+  - src/core/matrix.ts 컴파일러가 MATRIX.md 및 OKF master-rtm.md 출력 시 단일 평면 벽돌 표 대신 업무 여정(Chapter) 섹션 단위로 요구사항을 그룹핑한다.
+
+  - 각 업무 여정(Chapter) 서두에 비개발자도 이해할 수 있는 3~4줄 평문 업무 흐름 요약 블록을 렌더링한다.
+
+  - 순수 ASCII H3 앵커 규격: 모든 엔티티 H3 헤딩은 순수 ASCII `### <ENTITY-ID>`(예: `### REQ-XXX-001`, 대괄호·한글 금지)로 출력하고 바로 다음 줄에 `**<한글
+  제목>**`을 배치해 모든 마크다운 파서에서 결정론적 `#req-xxx-001` 앵커를 보장한다.
+
+  - 본문 상단(Layer 1)에는 [ID: 한글 기능명](#id) 병기 링크, 무슨 기능인가 평문 설명, 상태 및 한글명 병기 연결 문서(화면·프로그램·테스트)를 배치한다.
+
+  - 레거시 ID, file#symbol/file:line, DTO 필드, DB 컬럼, L4/L5 절 카운트 등 기계용 메타데이터는 항목 또는 장 하단의 벤더 중립 표준 GFM + HTML5 <details>
+  접이식 블록(Layer 2)으로 격리하며, 특정 외부 뷰어 전용 마커를 넣지 않는다.
+
+
+  배경: 2026-12-13 Phase 0 최종 확정 — 순수 ASCII H3 앵커 표준 통일 및 벤더 중립 GFM <details> 2층 출력 규격화.
+
+  Domain: PDET (점진적 상세화·컴파일)
+
+  Reporter: fugue-pm 2026-12-13
+status: DONE
+created: '2026-12-13T09:55:00.000Z'
+confirmed_at: '2026-12-13T11:26:00.000Z'
+code_refs:
+  - src/core/matrix.ts#compileDualLayerMatrixMarkdown
+  - src/core/matrix.ts#compileMatrixMarkdown
+test_refs:
+  - tests/wp2-v011-okf-standalone.test.mjs
+detail_level: 1
+revision: 2
+history:
+  - rev: 1
+    at: '2026-12-13T11:26:00.000Z'
+    by: ceo (via fugue-pm)
+    field: status
+    from: DRAFT
+    to: CONFIRMED
+    reason: CEO Phase 0~5 마스터 실행 계획 최종 승인 및 순수 ASCII H3 앵커 규격 통일
+  - rev: 2
+    at: '2026-12-19T01:15:32.910Z'
+    by: fugue-dev
+    field: status
+    from: CONFIRMED
+    to: DONE
+source_doc: docs/requirements/12-okf-4pillar-closedloop-and-dual-layer.md

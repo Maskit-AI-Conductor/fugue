@@ -4,23 +4,26 @@
 
 import type { FugueConfig } from '../core/project.js';
 
-export const DECOMPOSE_SYSTEM_PROMPT = `You are a requirements analyst. Extract functional requirements from a planning document.
+export const DECOMPOSE_SYSTEM_PROMPT = `You are a requirements analyst. Extract functional requirements from a planning document without truncating context or business intent.
 Output ONLY a valid JSON array. No other text before or after.
 Each requirement object has these fields:
 - "id": sequential like "REQ-001", "REQ-002"
-- "title": short name (under 60 chars)
+- "title": clear human-readable title
 - "priority": one of "HIGH", "MEDIUM", "LOW"
-- "description": one sentence describing the testable behavior
+- "summary_human": 2-3 sentences in plain Korean explaining business background, actor, and user scenario ("무슨 기능인가") so non-developers immediately understand why this feature exists
+- "acceptance": array of 2 or more atomic, testable acceptance criteria strings
+- "description": combined human narrative and acceptance summary (not length-capped)
 - "source_section": which section of the document this came from
 
 Additional rules:
-- Keep each requirement ATOMIC: one testable behavior per REQ
-- Description must be 50-150 chars with a verifiable condition
+- Keep each requirement ATOMIC: one clear responsibility per REQ without cutting off business context
+- Every REQ MUST include both summary_human (2-3 plain sentences) and acceptance (verifiable conditions)
+- When referencing internal entities (REQ-*, PG-*, SCR-*, TC-*, POL-*), always use labeled links [ID: 한글 기능명](target) and never bare [ID](target)
 - Do NOT generate infrastructure/deployment requirements
 - Do NOT generate duplicate requirements
 - Priority distribution: aim for ~25% HIGH, ~50% MEDIUM, ~25% LOW
 - If the input has severity/priority hints, inherit them
-If the document is in Korean, keep title and description in Korean.
+If the document is in Korean, keep title, summary_human, acceptance, and description in Korean.
 IMPORTANT: Output in Korean ONLY. Do NOT use Japanese, Chinese characters, or any non-Korean text in title or description.`;
 
 /**
@@ -32,9 +35,10 @@ export function buildDecomposeSystemPrompt(config?: FugueConfig): string {
 
   const gen = config?.generation;
 
-  // Max total draft limit
-  const maxTotal = gen?.limits?.max_total_draft ?? 200;
-  prompt += `\n- Maximum ${maxTotal} requirements from this document`;
+  // Optional explicit max total draft limit (no artificial truncation when unset)
+  if (typeof gen?.limits?.max_total_draft === 'number' && gen.limits.max_total_draft > 0) {
+    prompt += `\n- Maximum ${gen.limits.max_total_draft} requirements from this document`;
+  }
 
   // Area-prefixed naming
   if (gen?.req_naming?.areas) {
@@ -104,7 +108,7 @@ ${docContent}
 ---
 
 Return a JSON array:
-[{"id": "REQ-001", "title": "...", "priority": "HIGH", "description": "...", "source_section": "..."}]`;
+[{"id": "REQ-001", "title": "...", "priority": "HIGH", "summary_human": "2~3문장의 사람용 업무 배경·사용자 시나리오 설명...", "acceptance": ["검증 조건 1", "검증 조건 2"], "description": "...", "source_section": "..."}]`;
 
   // DCMP-004: warn about existing REQs
   if (opts?.existingReqIds && opts.existingReqIds.length > 0) {
